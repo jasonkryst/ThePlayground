@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-The Playground — a browser-based game dashboard for infants/toddlers. React + Vite SPA. See `README.md` for full feature docs and the settings reference; `docs/DEPLOYMENT.md` for running it in production (Docker, nginx, HTTPS); `SECURITY.md` for the security posture; and `docs/ENHANCEMENTS.md` for the backlog of planned games/features.
+The Playground — a browser-based game dashboard for infants/toddlers. React + Vite SPA. See `README.md` for the overview and doc index, `docs/FEATURES.md` for full feature docs, `docs/SETTINGS.md` for the settings reference, `docs/ARCHITECTURE.md` and `docs/ADDING_A_GAME.md` for contributors; `docs/DEPLOYMENT.md` for running it in production (Docker, nginx, HTTPS); `SECURITY.md` for the security posture; and `docs/ENHANCEMENTS.md` for the backlog of planned games/features.
 
 ## Commands
 

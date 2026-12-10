@@ -85,10 +85,10 @@ Mirrors the "known gaps" in `SECURITY.md` — each of these is acknowledged ther
 
 ## Backend / Sync
 
-- **Cloud sync** — swap the localStorage adapter for a Supabase or Firebase adapter so scores follow the child across devices; the 15-method adapter interface was designed for exactly this swap (see `README.md` § Storage Adapter), and the contract test above would gate it (once extended to cover the item-stats/session-resume methods it doesn't yet exercise).
+- **Cloud sync** — swap the localStorage adapter for a Supabase or Firebase adapter so scores follow the child across devices; the 15-method adapter interface was designed for exactly this swap (see `docs/ARCHITECTURE.md` § Storage Adapter), and the contract test above would gate it (once extended to cover the item-stats/session-resume methods it doesn't yet exercise).
 - **Per-child profiles** — support multiple child accounts with separate score histories; the storage shapes are keyed by game today, so profiles are a schema evolution best paired with the adapter/backend work.
 - **Parent Dashboard enhancements** — game-name labels in charts (the interactive date-range filter and heatmap month labels shipped in v0.21.0; PIN protection for the `/parent` route shipped in issue #127).
 
 ## PWA / Installable
 
-- ~~**Offline-first PWA**~~ — done (issue #96): `vite-plugin-pwa` generates a service worker (`registerType: 'autoUpdate'` with `skipWaiting`/`clientsClaim`, so a new deploy activates silently, no update prompt) and `manifest.webmanifest`, installing the app to a home screen and precaching the full app shell plus every game's images/audio so a previously-visited game keeps working fully offline — a natural fit for car/travel use with a static SPA already persisting scores to `localStorage`. See `README.md` § Features and `docs/DEPLOYMENT.md` § PWA.
+- ~~**Offline-first PWA**~~ — done (issue #96): `vite-plugin-pwa` generates a service worker (`registerType: 'autoUpdate'` with `skipWaiting`/`clientsClaim`, so a new deploy activates silently, no update prompt) and `manifest.webmanifest`, installing the app to a home screen and precaching the full app shell plus every game's images/audio so a previously-visited game keeps working fully offline — a natural fit for car/travel use with a static SPA already persisting scores to `localStorage`. See `docs/FEATURES.md` and `docs/DEPLOYMENT.md` § PWA.
