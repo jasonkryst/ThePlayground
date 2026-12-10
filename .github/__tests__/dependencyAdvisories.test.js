@@ -105,6 +105,31 @@ describe('fixed advisories stay fixed (package-lock.json)', () => {
       expect(cmp(version, '2.9.4') < 0, `${at}@${version}`).toBe(false)
     }
   })
+
+  // Production-tree advisories (2026-12-10). These gate `npm-audit` in CI,
+  // which blocks every PR, so a regression here stalls all merges.
+  it('negative: no react-router copy is in the GHSA-2rq8-3rm6-2w8f / GHSA-qhgm-jj2j-75wj ranges (7.0.0 – 7.18.4, 8.0.0 – 8.5.0)', () => {
+    const copies = installed('react-router')
+    expect(copies.length).toBeGreaterThan(0)
+    for (const { at, version } of copies) {
+      const vulnerable = inRange(version, '7.0.0', '7.18.5') || inRange(version, '8.0.0', '8.5.1')
+      expect(vulnerable, `${at}@${version}`).toBe(false)
+    }
+  })
+
+  it('negative: no i18next copy is in the GHSA-6jcc-5g8w-32mx range (< 26.3.4)', () => {
+    const copies = installed('i18next')
+    expect(copies.length).toBeGreaterThan(0)
+    for (const { at, version } of copies) {
+      expect(cmp(version, '26.3.4') < 0, `${at}@${version}`).toBe(false)
+    }
+  })
+
+  it('package.json declares patched floors for react-router-dom and i18next (a fresh resolve cannot regress)', () => {
+    const floor = range => range.replace(/^[\^~]/, '')
+    expect(cmp(floor(pkg.dependencies['react-router-dom']), '7.18.5')).toBeGreaterThanOrEqual(0)
+    expect(cmp(floor(pkg.dependencies.i18next), '26.3.4')).toBeGreaterThanOrEqual(0)
+  })
 })
 
 describe('dismissed advisories: rationale still holds', () => {

@@ -3,6 +3,15 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.2.4] - 2026-12-10
+
+### Security
+
+- **Fixed the two production-tree advisories that blocked every PR's `npm-audit` check.**
+  - `react-router-dom` / `react-router` 7.18.4 → 7.18.7 (GHSA-2rq8-3rm6-2w8f, high: SSR route-manifest denial of service; GHSA-qhgm-jj2j-75wj, high: prototype pollution in the vendored turbo-stream deserializer). Both affect server rendering and framework-mode data loading, which this client-only SPA doesn't use, so the real exposure was low. The patch bump also moves `set-cookie-parser` 2.7.2 → 2.7.3.
+  - `i18next` 26.3.1 → 26.7.2 (GHSA-6jcc-5g8w-32mx, moderate). This supersedes Dependabot PR #275, which couldn't pass CI alone while the react-router advisories were still open.
+  - New tests in `.github/__tests__/dependencyAdvisories.test.js` check that no installed copy of either package falls in an affected range. They also check that `package.json` declares patched minimum versions. Against the previous lockfile, exactly these three tests fail.
+
 ## [1.2.3] - 2026-11-11
 
 ### Fixed
