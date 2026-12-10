@@ -3,6 +3,30 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.2.5] - 2026-12-10
+
+### Changed
+
+- **Split the README into focused docs.** `README.md` dropped from 421 lines to a short landing page: an overview, highlights, getting started, the scripts table, and a "what do you want to do?" index to the docs. Its reference sections moved, mostly word for word, into four new files:
+  - [`docs/FEATURES.md`](docs/FEATURES.md) — the games, now as a table, plus app and dashboard features.
+  - [`docs/SETTINGS.md`](docs/SETTINGS.md) — the settings table, with the explanations grouped by topic (general, quiz sessions, learning aids, memory games, privacy and access).
+  - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — project layout, auto-discovery, AppShell, storage adapter, design tokens, versioning.
+  - [`docs/ADDING_A_GAME.md`](docs/ADDING_A_GAME.md) — the step-by-step guide. It now also covers the shared sound library, which was in a README section titled "Animal Sounds Game".
+
+  The README's Deployment and Testing sections are replaced by links, since `docs/DEPLOYMENT.md` and `docs/TESTING.md` already covered everything in them. Links into the old README sections from `docs/DEPLOYMENT.md`, `docs/ENHANCEMENTS.md` and `CLAUDE.md` now point to the new files.
+
+### Fixed
+
+- **The docs gave the wrong name for Character Match - Bluey.** They called it "Character Match: Bluey", but the app shows "Character Match - Bluey".
+
+### Added
+
+- **`.github/__tests__/docsLinks.test.js`** checks every relative link in the README, `CLAUDE.md`, `SECURITY.md` and the main `docs/` files. Each linked file must exist, and each `#anchor` must match a heading in that file, using GitHub's anchor rules. It also checks two other things:
+  - The README still links to each split-out doc.
+  - Every game folder appears in `docs/FEATURES.md` under its real English display name.
+
+  Breaking one link and one anchor on purpose made the test fail, naming the file and line of each.
+
 ## [1.2.4] - 2026-12-10
 
 ### Security
