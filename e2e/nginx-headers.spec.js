@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 // nginx/__tests__/securityHeaders.test.js catches the config-text pattern,
 // but only a live request proves nginx actually sends the headers. Spins up
 // the same pinned, non-root image the Dockerfile ships
-// (nginxinc/nginx-unprivileged:1.30-alpine) directly (not the full
+// (nginxinc/nginx-unprivileged:1.31-alpine) directly (not the full
 // Dockerfile build, which requires `npm run build` first and is slow),
 // mounting this repo's nginx.conf/security-headers.conf plus minimal
 // fixture assets. Also asserts the nginx process itself is non-root
@@ -27,6 +27,9 @@ const EXPECTED_SECURITY_HEADERS = {
   'x-frame-options': 'SAMEORIGIN',
   'referrer-policy': 'strict-origin-when-cross-origin',
   'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=()',
+  // SEC-14 (issue #289)
+  'cross-origin-opener-policy': 'same-origin',
+  'cross-origin-resource-policy': 'same-origin',
 }
 
 // Checked separately from EXPECTED_SECURITY_HEADERS (exact-match map) since
@@ -37,6 +40,7 @@ const EXPECTED_CSP_DIRECTIVES = [
   `script-src 'self' https://www.googletagmanager.com`,
   `object-src 'none'`,
   `frame-ancestors 'self'`,
+  `form-action 'self'`, // SEC-14 (issue #289)
 ]
 
 function dockerAvailable() {
@@ -58,7 +62,7 @@ function assertSecurityHeaders(headers) {
 }
 
 test.describe('nginx security headers (live container)', () => {
-  // Forced serial: this describe's 11 tests share one docker container from
+  // Forced serial: this describe's tests share one docker container from
   // a single beforeAll. Without this, fullyParallel (playwright.config.js)
   // can shard those tests across multiple workers, and beforeAll runs once
   // per worker -- so up to N redundant containers get created/started
@@ -91,6 +95,10 @@ test.describe('nginx security headers (live container)', () => {
     fs.writeFileSync(path.join(fixtureDir, 'assets', 'image.png'), 'fake-png')
     fs.mkdirSync(path.join(fixtureDir, 'sounds'))
     fs.writeFileSync(path.join(fixtureDir, 'sounds', 'test.mp3'), 'fake-mp3')
+    // Un-hashed PWA entry points (SEC-9) next to a hashed Workbox runtime chunk.
+    fs.writeFileSync(path.join(fixtureDir, 'sw.js'), 'self.addEventListener("install", () => {})')
+    fs.writeFileSync(path.join(fixtureDir, 'workbox-9c191d2f.js'), 'console.log("workbox")')
+    fs.writeFileSync(path.join(fixtureDir, 'manifest.webmanifest'), '{"name":"fixture"}')
 
     const run = spawnSync(
       'docker',
@@ -98,10 +106,19 @@ test.describe('nginx security headers (live container)', () => {
         'run', '-d', '--rm',
         '--name', CONTAINER_NAME,
         '-p', '127.0.0.1:0:8080',
+        // Same runtime hardening as docker-compose.yml (SEC-16, issue #291):
+        // booting under it here proves nginx-unprivileged still starts and
+        // serves with a read-only root, no capabilities and no privilege
+        // escalation. .github/__tests__/dockerCompose.test.js keeps the two
+        // flag sets in step.
+        '--read-only',
+        '--tmpfs', '/tmp',
+        '--cap-drop', 'ALL',
+        '--security-opt', 'no-new-privileges:true',
         '-v', `${fixtureDir}:/usr/share/nginx/html:ro`,
         '-v', `${path.join(REPO_ROOT, 'nginx.conf')}:/etc/nginx/conf.d/default.conf:ro`,
         '-v', `${path.join(REPO_ROOT, 'nginx', 'security-headers.conf')}:/etc/nginx/security-headers.conf:ro`,
-        'nginxinc/nginx-unprivileged:1.30-alpine',
+        'nginxinc/nginx-unprivileged:1.31-alpine',
       ],
       { encoding: 'utf8' }
     )
@@ -198,6 +215,63 @@ test.describe('nginx security headers (live container)', () => {
     await waitUntilReady(request)
     const res = await request.get(`http://127.0.0.1:${containerPort}/sounds/test.mp3`)
     expect(res.headers()['cache-control']).toBe('max-age=604800, public')
+  })
+
+  // SEC-9 (issue #284): un-hashed entry points must revalidate on every load.
+  for (const [label, urlPath] of [
+    ['service worker', '/sw.js'],
+    ['root document', '/'],
+    ['explicit /index.html', '/index.html'],
+    ['SPA deep link (try_files fallback)', '/admin'],
+    ['unknown SPA route', '/game/does-not-exist'],
+    ['web app manifest', '/manifest.webmanifest'],
+  ]) {
+    test(`${label} (${urlPath}) is served with Cache-Control: no-cache and the security headers`, async ({ request }) => {
+      await waitUntilReady(request)
+      const res = await request.get(`http://127.0.0.1:${containerPort}${urlPath}`)
+      expect(res.status()).toBe(200)
+      expect(res.headers()['cache-control']).toBe('no-cache')
+      expect(res.headers()['expires']).toBeUndefined()
+      assertSecurityHeaders(res.headers())
+    })
+  }
+
+  test('sw.js keeps a JavaScript MIME type (service workers refuse to register otherwise)', async ({ request }) => {
+    await waitUntilReady(request)
+    const res = await request.get(`http://127.0.0.1:${containerPort}/sw.js`)
+    expect(res.headers()['content-type']).toMatch(/javascript/)
+  })
+
+  test('manifest keeps its application/manifest+json MIME type', async ({ request }) => {
+    await waitUntilReady(request)
+    const res = await request.get(`http://127.0.0.1:${containerPort}/manifest.webmanifest`)
+    expect(res.headers()['content-type']).toMatch(/application\/manifest\+json/)
+  })
+
+  test('no-cache still revalidates cheaply: a conditional GET for sw.js returns 304', async ({ request }) => {
+    await waitUntilReady(request)
+    const first = await request.get(`http://127.0.0.1:${containerPort}/sw.js`)
+    const etag = first.headers()['etag']
+    expect(etag).toBeTruthy()
+    const second = await request.get(`http://127.0.0.1:${containerPort}/sw.js`, { headers: { 'If-None-Match': etag } })
+    expect(second.status()).toBe(304)
+  })
+
+  test('hashed Workbox runtime chunk keeps the 1-year immutable cache', async ({ request }) => {
+    await waitUntilReady(request)
+    const res = await request.get(`http://127.0.0.1:${containerPort}/workbox-9c191d2f.js`)
+    expect(res.headers()['cache-control']).toBe('max-age=31536000, public, immutable')
+  })
+
+  test('container root filesystem is read-only (SEC-16)', () => {
+    const write = spawnSync('docker', ['exec', CONTAINER_NAME, 'sh', '-c', 'touch /etc/nginx/probe'], { encoding: 'utf8' })
+    expect(write.status).not.toBe(0)
+    expect(write.stderr).toMatch(/Read-only file system/i)
+  })
+
+  test('nginx process has no effective capabilities (SEC-16 cap_drop ALL)', () => {
+    const status = execFileSync('docker', ['exec', CONTAINER_NAME, 'sh', '-c', 'grep CapEff /proc/1/status'], { encoding: 'utf8' })
+    expect(status.trim()).toMatch(/^CapEff:\s+0+$/)
   })
 
   test('a 404 for a missing asset still carries the security headers (add_header ... always)', async ({ request }) => {

@@ -158,6 +158,7 @@
     "gaHeading": "Google Analytics",
     "gaHint": "Ingresa tu ID de medición para habilitar el seguimiento de analíticas.",
     "gaLabel": "ID de medición de Google Analytics",
+    "gaIdInvalidError": "No es un ID de medición válido de Google Analytics 4 (debe tener el formato G-XXXXXXXXXX). Las analíticas permanecerán desactivadas hasta que se corrija.",
     "timerHeading": "Temporizador",
     "timerOff": "Desactivado",
     "timerCountUp": "⏱️ Mostrar temporizador",

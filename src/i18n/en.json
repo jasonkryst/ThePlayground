@@ -158,6 +158,7 @@
     "gaHeading": "Google Analytics",
     "gaHint": "Enter your Measurement ID to enable analytics tracking.",
     "gaLabel": "Google Analytics Measurement ID",
+    "gaIdInvalidError": "Not a valid Google Analytics 4 Measurement ID (it should look like G-XXXXXXXXXX). Analytics stays off until this is fixed.",
     "timerHeading": "Timer",
     "timerOff": "Off",
     "timerCountUp": "⏱️ Show timer",

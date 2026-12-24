@@ -136,9 +136,14 @@ export function computeMissedItems(scores) {
  * beginning with =, +, -, or @ gets a leading apostrophe, which Excel/Sheets
  * treat as a forced-text marker rather than evaluating a formula.
  */
+// A leading formula trigger: = + - @ (SEC-5); TAB, CR and LF, which some
+// spreadsheet apps strip before evaluating the rest (OWASP CSV Injection,
+// SEC-13); their full-width forms; or whitespace followed by any of them.
+const CSV_FORMULA_PREFIX = /^(?:[=+\-@\t\r\n＝＋－＠]|\s+[=+\-@＝＋－＠])/
+
 function escapeCsvField(value) {
   const str     = value === null || value === undefined ? '' : String(value)
-  const defused = /^[=+\-@]/.test(str) ? `'${str}` : str
+  const defused = CSV_FORMULA_PREFIX.test(str) ? `'${str}` : str
   return `"${defused.replace(/"/g, '""')}"`
 }
 

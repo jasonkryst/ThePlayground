@@ -166,6 +166,7 @@
     "gaHeading": "Google Analytics",
     "gaHint": "Wpisz swój identyfikator pomiaru, aby włączyć śledzenie analityczne.",
     "gaLabel": "Identyfikator pomiaru Google Analytics",
+    "gaIdInvalidError": "To nie jest prawidłowy identyfikator pomiaru Google Analytics 4 (powinien wyglądać jak G-XXXXXXXXXX). Analityka pozostanie wyłączona, dopóki nie zostanie poprawiony.",
     "timerHeading": "Stoper",
     "timerOff": "Wyłączony",
     "timerCountUp": "⏱️ Pokaż stoper",

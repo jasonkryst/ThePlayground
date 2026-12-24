@@ -1,7 +1,7 @@
 import { render, screen, within, fireEvent, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { axe } from 'jest-axe'
 import AdminPage from '../AdminPage'
 
@@ -506,5 +506,61 @@ describe('AdminPage — theme', () => {
     expect(darkButton).toHaveClass('active')
     expect(screen.getAllByRole('button', { name: /dark/i })).toHaveLength(1)
     mockSettingsDefaults.theme = 'system'
+  })
+})
+
+// SEC-11 (issue #286, 2026-12-24 audit): the GA field tells the parent when
+// the stored value is not a GA4 Measurement ID (and therefore will not load),
+// instead of silently accepting e.g. a Tag Manager container ID.
+describe('AdminPage — Google Analytics ID validation (SEC-11)', () => {
+  afterEach(() => { delete mockSettingsDefaults.gaId })
+
+  function gaInput() {
+    return screen.getByLabelText(/google analytics measurement id/i)
+  }
+
+  it('shows no error for an empty field (GA off is a valid choice)', () => {
+    renderAdmin()
+    expect(gaInput()).not.toHaveAttribute('aria-invalid', 'true')
+    expect(screen.queryByText(/not a valid google analytics 4 measurement id/i)).not.toBeInTheDocument()
+  })
+
+  it('shows no error for a valid GA4 ID', () => {
+    mockSettingsDefaults.gaId = 'G-ABC1234567'
+    renderAdmin()
+    expect(gaInput()).not.toHaveAttribute('aria-invalid', 'true')
+    expect(screen.queryByText(/not a valid google analytics 4 measurement id/i)).not.toBeInTheDocument()
+  })
+
+  it.each(['GTM-ABC1234', 'AW-123456789', 'UA-12345-1', 'G-ABC', 'G-ABC123&l=evil'])(
+    'negative: flags the stored non-GA4 value %j as invalid, linked to the input for screen readers',
+    gaId => {
+      mockSettingsDefaults.gaId = gaId
+      renderAdmin()
+      const input = gaInput()
+      expect(input).toHaveAttribute('aria-invalid', 'true')
+      const error = screen.getByText(/not a valid google analytics 4 measurement id/i)
+      expect(input.getAttribute('aria-describedby')).toContain(error.id)
+    }
+  )
+
+  it('still saves exactly what the parent typed (normalisation/validation happens at load time)', () => {
+    renderAdmin()
+    fireEvent.change(gaInput(), { target: { value: 'g-abc1234567' } })
+    expect(mockUpdateSetting).toHaveBeenCalledWith('gaId', 'g-abc1234567')
+  })
+
+  it('caps the field length so a pasted blob cannot be stored', () => {
+    renderAdmin()
+    const max = Number(gaInput().getAttribute('maxlength'))
+    expect(gaInput()).toHaveAttribute('maxlength')
+    expect(max).toBeGreaterThanOrEqual(18) // 'G-' + 16, the longest valid GA4 ID
+    expect(max).toBeLessThanOrEqual(32)
+  })
+
+  it('has no axe violations while showing the invalid-ID error', async () => {
+    mockSettingsDefaults.gaId = 'GTM-ABC1234'
+    const { container } = renderAdmin()
+    expect(await axe(container)).toHaveNoViolations()
   })
 })

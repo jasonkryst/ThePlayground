@@ -55,7 +55,7 @@ If you deploy `dist/` to your own static host instead of using the Docker image,
 
 `npm run build` also generates `dist/sw.js`, `dist/workbox-*.js`, and `dist/manifest.webmanifest` via `vite-plugin-pwa` (issue #96) — no extra deployment step needed, they're just more files in `dist/` that the SPA fallback/cache rules above already cover. The service worker precaches the full app shell plus every game's images/audio, so a game already visited once keeps working fully offline; updates activate silently on the next load (`registerType: 'autoUpdate'` with `skipWaiting`/`clientsClaim` — no user-facing "update available" prompt).
 
-**Requires a secure context.** Browsers only register a service worker over HTTPS or on `localhost` — plain HTTP to a non-localhost origin (e.g. visiting the Docker container's `:32800` directly over a LAN IP) silently gets no service worker at all, no install prompt, no offline support, with no error surfaced to the user. This is the same HTTPS requirement the [reverse-proxy section below](#https--running-behind-a-reverse-proxy) already covers for other reasons — a TLS-terminating proxy in front satisfies it.
+**Requires a secure context.** Browsers only register a service worker over HTTPS or on `localhost` — plain HTTP to a non-localhost origin (e.g. visiting the Docker container's `:32800` directly over a LAN IP, which since 1.3.0 also requires setting `PLAYGROUND_BIND_ADDR`) silently gets no service worker at all, no install prompt, no offline support, with no error surfaced to the user. This is the same HTTPS requirement the [reverse-proxy section below](#https--running-behind-a-reverse-proxy) already covers for other reasons — a TLS-terminating proxy in front satisfies it.
 
 `npm run dev` intentionally does not register a service worker (`devOptions.enabled` is left off) — a dev-mode SW is a common source of confusing stale-cache bugs while iterating. To see PWA behavior locally, use `npm run build && npm run preview` instead.
 
@@ -116,11 +116,26 @@ services:
   app:
     build: .
     ports:
-      - "32800:8080"
+      - "${PLAYGROUND_BIND_ADDR:-127.0.0.1}:32800:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    pids_limit: 100
     restart: unless-stopped
 ```
 
-- **`32800:8080`** — nginx listens on 8080 inside the container (its non-root user can't bind the privileged port 80); change the left side if 32800 is taken on your host.
+- **`${PLAYGROUND_BIND_ADDR:-127.0.0.1}:32800:8080`**: nginx listens on 8080 inside the container, because its non-root user can't bind the privileged port 80. The host side is **loopback by default** (SEC-16, issue #291).
+  - Docker publishes ports *ahead of* host firewall rules, so the old `32800:8080` (all interfaces) made the app reachable over plain HTTP from the whole LAN, bypassing your reverse proxy's TLS and headers.
+  - If the proxy runs on the same host, leave the default.
+  - If the proxy runs on a *different* machine, VM or LXC, set `PLAYGROUND_BIND_ADDR` to the one host interface it reaches you on (for example `PLAYGROUND_BIND_ADDR=192.168.10.20` in a `.env` file or your stack's environment variables). Prefer a shared Docker network ([below](#nginx-proxy-manager-npm)) over publishing at all.
+  - Change `32800` if that port is taken.
+- **`read_only`, `tmpfs: [/tmp]`, `cap_drop: [ALL]`, `no-new-privileges`**: a read-only root filesystem (nginx writes only its pid and temp files, to the `/tmp` tmpfs), no Linux capabilities, and no privilege escalation. A compromised nginx can't modify the image or gain root. `e2e/nginx-headers.spec.js` boots nginx under exactly these flags.
+- **`mem_limit: 128m`, `pids_limit: 100`**: a static file server needs a few MB, so these only stop a runaway or abused container from starving the host.
 - **`restart: unless-stopped`** — the container survives daemon restarts and host reboots, but stays down if you explicitly `docker compose stop` it.
 - **No volumes** — the container is stateless. All user data lives in the *browser*, not the container (see [Data persistence](#data-persistence--backup)). You can destroy and recreate the container freely.
 
@@ -247,6 +262,55 @@ playground.example.com {
 
 That's the entire proxy configuration — Caddy provisions and renews the certificate automatically.
 
+### Nginx Proxy Manager (NPM)
+
+This is the reference deployment: **Proxmox → Portainer-managed Docker → Nginx Proxy Manager → this container**.
+
+**1. Network: don't publish the port at all if you can.** When NPM runs as a container on the same Docker host, put both on a **shared Docker network** and let NPM reach the app by container name. Nothing is published to the LAN:
+
+```yaml
+services:
+  app:
+    build: .
+    # no `ports:`, so the app is reachable only from the shared network
+    networks: [proxy]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    pids_limit: 100
+    restart: unless-stopped
+
+networks:
+  proxy:
+    external: true   # the network NPM's container is already attached to
+```
+
+In NPM's proxy host, set **Forward Hostname / IP** to the app's container name and **Forward Port** to `8080`.
+
+If NPM runs elsewhere (another VM or LXC), keep `ports:` and set `PLAYGROUND_BIND_ADDR` to the single interface NPM reaches. Then point NPM at `<that-ip>:32800`.
+
+**2. NPM proxy host settings:**
+
+| Tab | Setting | Value | Why |
+|---|---|---|---|
+| Details | Scheme | `http` | The container serves plain HTTP; TLS terminates at NPM |
+| Details | **Cache Assets** | **Off** | NPM's asset cache keys on file extension. The container already sends correct `Cache-Control` headers (immutable for hashed assets, `no-cache` for `sw.js` and `index.html`, SEC-9). A proxy-side cache only adds a way to serve a stale service worker |
+| Details | Block Common Exploits | On | Harmless for a static SPA |
+| Details | Websockets Support | Off | Not used |
+| SSL | Force SSL, HTTP/2 Support | On | Service workers (PWA/offline) only register over HTTPS |
+| SSL | HSTS Enabled | On, once HTTPS works | HSTS belongs at the proxy, not the container |
+| Advanced | Custom Nginx configuration | **Leave empty** | NPM passes the container's CSP, COOP/CORP, Permissions-Policy and other headers through unchanged. Adding a second `Content-Security-Policy` here doesn't replace the first: browsers enforce *both*, so their intersection would break GA or the app |
+
+Add an **Access List** if the app should only be reachable from your LAN or VPN.
+
+**3. Around it: Portainer and Proxmox.** These are outside this repo, but they decide whether the hardening above means anything:
+
+- Keep the Portainer UI (`9443`/`9000`) and the Proxmox UI (`8006`) off any router port-forward. Reach them over LAN or VPN only, with 2FA on.
+- Portainer's agent holds the Docker socket, which is effectively root on the Docker host. Treat Portainer credentials accordingly.
+- When deploying this repo as a Portainer stack, set `PLAYGROUND_BIND_ADDR` (if needed) under the stack's **Environment variables**. A stack using the old `32800:8080` mapping stays exposed on every interface until it is redeployed from the updated compose file.
+
 ---
 
 ## Data persistence & backup
@@ -270,6 +334,8 @@ Consequences worth understanding before you rely on the data:
 | Blank page or 404 when refreshing on `/admin`, `/game/...`, etc. | Serving `dist/` from a host without an SPA fallback | Configure the host to serve `index.html` for unmatched paths (the Docker image's nginx already does) |
 | Old UI still showing after a deploy | Cached `index.html` (usually an over-aggressive CDN/proxy rule, not this image's nginx) | Ensure HTML is served with revalidation (ETag / short max-age); hashed assets may keep their 1-year tier |
 | A replaced sound file still plays the old audio | mp3s cache for 7 days by design | Wait out the TTL, hard-refresh, or rename the file (a new name bypasses every cache) |
-| `docker compose up` fails: port already allocated | Host port 32800 in use | Change the left side of `ports:` in `docker-compose.yml` (e.g. `"8081:8080"`) |
+| `docker compose up` fails: port already allocated | Host port 32800 in use | Change the middle number of `ports:` in `docker-compose.yml` (e.g. `"${PLAYGROUND_BIND_ADDR:-127.0.0.1}:8081:8080"`) |
+| Reverse proxy gets "connection refused" / 502 after upgrading to 1.3.0 | The port now binds to `127.0.0.1` by default (SEC-16), and the proxy is on another host or in a container that can't reach the host's loopback | Put the proxy and app on a shared Docker network ([NPM](#nginx-proxy-manager-npm)), or set `PLAYGROUND_BIND_ADDR` to the interface the proxy reaches |
+| Visiting `http://<host-ip>:32800` directly no longer works | Intended since 1.3.0: the container is meant to be reached only through the proxy | Use the proxy's HTTPS URL, or set `PLAYGROUND_BIND_ADDR` |
 | Scores/settings vanished | Browser site data was cleared, or a different browser/device/profile is in use | Restore expectations, not data — see [Data persistence](#data-persistence--backup); export CSV periodically if the history matters |
 | Dev server doesn't pick up file changes | Editor writing via a path the poller misses (rare) | The watcher already polls every 300 ms (`vite.config.js`); restart `npm run dev` |
