@@ -119,6 +119,8 @@ Key components and every game have stories under `src/**/*.stories.jsx`. `e2e/vi
 
 Dashboard, AdminPage, GameChoiceGrid, and GameResults each get an additional Dark and High-Contrast baseline (8 total) via a `parameters: { theme: 'dark' | 'high-contrast' }` story parameter, applied by a global Storybook decorator in `.storybook/preview.js` that sets `document.documentElement.dataset.theme`. The other 38 stories are Light-only — Light's token values never change, so no theme parameter is needed there.
 
+**Question-audio stories are pinned to "audio played".** Chromium may reject un-gestured `audio.play()` or `speechSynthesis.speak()` at an unpredictable moment, which shows ReplayButton's "Tap 🔊 to hear it!" hint, so the Animal Sounds and Fruit & Veggie ID stories use `.storybook/pinAudioPlays.jsx`, and `visual.spec.js` asserts the hint is absent after the old race window. The blocked state is covered by ReplayButton's own Blocked story. Any new game story that plays audio on mount should add the same decorator.
+
 **Updating a baseline after an intentional UI change:**
 
 ```bash

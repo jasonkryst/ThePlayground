@@ -156,7 +156,7 @@
     "animationsOff": "Off",
     "questionsPerSessionHeading": "Questions Per Session",
     "gaHeading": "Google Analytics",
-    "gaHint": "Enter your Measurement ID to enable analytics tracking.",
+    "gaHint": "Enter your Measurement ID to enable analytics tracking. The server must also allow it: build with PLAYGROUND_ANALYTICS=ga4, or use the -ga4 image (see the deployment guide).",
     "gaLabel": "Google Analytics Measurement ID",
     "gaIdInvalidError": "Not a valid Google Analytics 4 Measurement ID (it should look like G-XXXXXXXXXX). Analytics stays off until this is fixed.",
     "timerHeading": "Timer",

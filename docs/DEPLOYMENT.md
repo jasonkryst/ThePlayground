@@ -1,6 +1,6 @@
 # Deployment
 
-The Playground is a fully static single-page application (SPA). There is no backend, no database server, no environment variables, and no build-time secrets. All runtime configuration — child's name, game settings, the optional Google Analytics ID — lives in the admin page (`/admin`) and persists to the browser's `localStorage`. That makes deployment unusually simple: build once, serve the files.
+The Playground is a fully static single-page application (SPA). There is no backend, no database server, no runtime environment variables inside the image, and no secrets of any kind. The two compose variables, `PLAYGROUND_BIND_ADDR` and `PLAYGROUND_ANALYTICS`, only choose the host port binding and the build-time CSP profile. All runtime configuration (child's name, game settings, the optional Google Analytics ID) lives in the admin page (`/admin`). The one build-time option is `PLAYGROUND_ANALYTICS`, which decides whether the server's Content-Security-Policy allows Google Analytics at all (see [below](#nginx-configuration-annotated)). Everything else and persists to the browser's `localStorage`. That makes deployment unusually simple: build once, serve the files.
 
 Three ways to run it:
 
@@ -114,7 +114,10 @@ Only `dist/` and the nginx config cross into the final image. Node, npm, `node_m
 ```yaml
 services:
   app:
-    build: .
+    build:
+      context: .
+      args:
+        PLAYGROUND_ANALYTICS: "${PLAYGROUND_ANALYTICS:-off}"
     ports:
       - "${PLAYGROUND_BIND_ADDR:-127.0.0.1}:32800:8080"
     read_only: true
@@ -134,6 +137,7 @@ services:
   - If the proxy runs on the same host, leave the default.
   - If the proxy runs on a *different* machine, VM or LXC, set `PLAYGROUND_BIND_ADDR` to the one host interface it reaches you on (for example `PLAYGROUND_BIND_ADDR=192.168.10.20` in a `.env` file or your stack's environment variables). Prefer a shared Docker network ([below](#nginx-proxy-manager-npm)) over publishing at all.
   - Change `32800` if that port is taken.
+- **`build.args.PLAYGROUND_ANALYTICS`**: selects the CSP profile, `off` (default) or `ga4`. See [the CSP profiles below](#nginx-configuration-annotated).
 - **`read_only`, `tmpfs: [/tmp]`, `cap_drop: [ALL]`, `no-new-privileges`**: a read-only root filesystem (nginx writes only its pid and temp files, to the `/tmp` tmpfs), no Linux capabilities, and no privilege escalation. A compromised nginx can't modify the image or gain root. `e2e/nginx-headers.spec.js` boots nginx under exactly these flags.
 - **`mem_limit: 128m`, `pids_limit: 100`**: a static file server needs a few MB, so these only stop a runaway or abused container from starving the host.
 - **`restart: unless-stopped`** — the container survives daemon restarts and host reboots, but stays down if you explicitly `docker compose stop` it.
@@ -171,7 +175,8 @@ server {
     index index.html;
 
     # Don't disclose the nginx version in the Server header / error pages
-    # (SEC-3). Not an add_header, so it doesn't need the include below.
+    # (SEC-3). Not an add_header, so SEC-1's inheritance-cancellation rule
+    # doesn't apply — one line here covers every location.
     server_tokens off;
 
     # Security headers. NOTE: nginx does not merge add_header directives
@@ -192,6 +197,26 @@ server {
     # -- the well-known IANA media type is application/manifest+json.
     location = /manifest.webmanifest {
         default_type application/manifest+json;
+        add_header Cache-Control "no-cache";
+        include /etc/nginx/security-headers.conf;
+    }
+
+    # Un-hashed entry points must always revalidate (SEC-9, issue #284).
+    # /sw.js decides which precached build every installed client runs, and
+    # /index.html is where every SPA route lands (the try_files fallback
+    # above is an internal redirect, which re-matches this exact block).
+    # Without these, /sw.js matched the 1-year `immutable` rule below — and
+    # a shared cache in front of the container (e.g. Nginx Proxy Manager's
+    # "Cache Assets") could pin clients to an old build, security fixes
+    # included. `no-cache` still allows ETag/Last-Modified revalidation, so
+    # an unchanged file costs a 304, not a full download.
+    location = /sw.js {
+        add_header Cache-Control "no-cache";
+        include /etc/nginx/security-headers.conf;
+    }
+
+    location = /index.html {
+        add_header Cache-Control "no-cache";
         include /etc/nginx/security-headers.conf;
     }
 
@@ -214,18 +239,54 @@ server {
 `nginx/security-headers.conf`, included above wherever the headers need to land:
 
 ```nginx
+# Shared by nginx.conf. nginx does NOT merge `add_header` directives across
+# nesting levels: a `location` block that declares its own `add_header`
+# (e.g. for Cache-Control) silently loses every add_header inherited from
+# its enclosing `server` block. Any such location block must `include` this
+# file too, or these headers disappear from its responses (SEC-1,
+# docs/superpowers/specs/2026-07-12-security-audit-findings.md).
+#
+# `always` makes each header apply to error responses (4xx/5xx) too, not
+# just the 2xx/3xx codes add_header covers by default.
 add_header X-Content-Type-Options "nosniff" always;
 add_header X-Frame-Options "SAMEORIGIN" always;
 add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://www.googletagmanager.com; connect-src 'self' https://*.google-analytics.com https://*.googletagmanager.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; media-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'" always;
+
+# Content-Security-Policy (SEC-2): the policy itself lives in a per-deployment
+# profile chosen at build time (nginx/csp-off.conf by default, or
+# nginx/csp-ga4.conf with PLAYGROUND_ANALYTICS=ga4); see the SEC-11 notes there.
+include /etc/nginx/csp.conf;
+
+# Permissions-Policy (SEC-3): the app uses none of these APIs — deny outright
+# as free hardening against any future third-party script.
 add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
+
+# Cross-origin isolation (SEC-14, issue #289). COOP severs window.opener
+# links with cross-origin pages (tab-nabbing / XS-Leaks); CORP stops other
+# origins embedding this app's images/audio/scripts. Both only govern
+# resources *this* server sends, so the opt-in GA script (served by Google)
+# is unaffected. Cross-Origin-Embedder-Policy is deliberately NOT set:
+# require-corp would block that same GA script.
+add_header Cross-Origin-Opener-Policy "same-origin" always;
+add_header Cross-Origin-Resource-Policy "same-origin" always;
 ```
+
+`/etc/nginx/csp.conf` is one of two Content-Security-Policy profiles, chosen when the image is built (SEC-11, issue #286):
+
+| `PLAYGROUND_ANALYTICS` | Profile file | `script-src` / `connect-src` | Use when |
+|---|---|---|---|
+| `off` *(default)* | `nginx/csp-off.conf` | `'self'` only. No third-party origin anywhere | You don't use Google Analytics. The GA loader can't run, by design |
+| `ga4` | `nginx/csp-ga4.conf` | adds `https://www.googletagmanager.com` and the GA4 collection hosts | A parent will enter a GA4 Measurement ID on the Admin page |
+
+Select it with `PLAYGROUND_ANALYTICS=ga4 docker compose up --build` (or set it in your Portainer stack's environment variables). With a prebuilt image, use the `-ga4` tag (`jasonkryst/playground:<version>-ga4` / `:latest-ga4`). Any other value fails the build, because there's no file to copy. The choice is made at build time rather than container start because the read-only root filesystem (SEC-16) leaves nginx nowhere to write a rendered config.
 
 Block by block:
 
 **SPA fallback (`try_files $uri $uri/ /index.html`)** — try the exact file, then a directory, then hand everything else to `index.html`. This is what makes a direct visit (or refresh) on `/admin` or `/game/animal-memory-match` work: nginx serves the shell, and React Router resolves the route in the browser. Without it, every deep link 404s.
 
 **Web app manifest content type** — nginx's bundled `mime.types` predates the `.webmanifest` extension, so without this block the file falls back to the `default_type`, `application/octet-stream` — some browsers' PWA installability checks reject that. `location = /manifest.webmanifest` matches vite-plugin-pwa's fixed (non-hashed) output filename exactly and forces the correct `application/manifest+json`.
+
+**`no-cache` entry points (`/sw.js`, `/index.html`, `/manifest.webmanifest`)**: these filenames are *not* content-hashed, so they must revalidate on every load (SEC-9, issue #284). `/sw.js` decides which precached build every installed client runs, and every SPA route reaches `/index.html` through the `try_files` fallback above, an internal redirect that re-matches the exact `location = /index.html` block. Before this, `/sw.js` matched the `immutable` rule below, and a caching proxy (such as NPM's *Cache Assets*) could pin clients to an old build for up to a year. `no-cache` still revalidates by ETag, so an unchanged file costs a `304`.
 
 **1-year `immutable` tier (js/css/fonts/images)** — safe *only because* Vite content-hashes these filenames. A changed file gets a new name, so a stale cache can never serve wrong content — the HTML simply references a name the cache has never seen. `immutable` additionally tells the browser not to revalidate even on refresh.
 
@@ -271,7 +332,10 @@ This is the reference deployment: **Proxmox → Portainer-managed Docker → Ngi
 ```yaml
 services:
   app:
-    build: .
+    build:
+      context: .
+      args:
+        PLAYGROUND_ANALYTICS: "${PLAYGROUND_ANALYTICS:-off}"   # ga4 if you use Google Analytics
     # no `ports:`, so the app is reachable only from the shared network
     networks: [proxy]
     read_only: true
@@ -309,7 +373,7 @@ Add an **Access List** if the app should only be reachable from your LAN or VPN.
 
 - Keep the Portainer UI (`9443`/`9000`) and the Proxmox UI (`8006`) off any router port-forward. Reach them over LAN or VPN only, with 2FA on.
 - Portainer's agent holds the Docker socket, which is effectively root on the Docker host. Treat Portainer credentials accordingly.
-- When deploying this repo as a Portainer stack, set `PLAYGROUND_BIND_ADDR` (if needed) under the stack's **Environment variables**. A stack using the old `32800:8080` mapping stays exposed on every interface until it is redeployed from the updated compose file.
+- When deploying this repo as a Portainer stack, set `PLAYGROUND_BIND_ADDR` (if needed) and `PLAYGROUND_ANALYTICS=ga4` (if you use Google Analytics) under the stack's **Environment variables**. If the stack pulls the prebuilt image instead of building, use the `-ga4` tag for analytics. A stack using the old `32800:8080` mapping stays exposed on every interface until it is redeployed from the updated compose file.
 
 ---
 

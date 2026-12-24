@@ -558,6 +558,14 @@ describe('AdminPage — Google Analytics ID validation (SEC-11)', () => {
     expect(max).toBeLessThanOrEqual(32)
   })
 
+  // SEC-11 carry-over: the default server CSP allows no third-party origin, so
+  // GA also needs the server built with PLAYGROUND_ANALYTICS=ga4 (or the
+  // `-ga4` image). Say so where the parent enters the ID.
+  it('tells the parent analytics also needs the ga4 server build', () => {
+    renderAdmin()
+    expect(screen.getByText(/PLAYGROUND_ANALYTICS=ga4/)).toBeInTheDocument()
+  })
+
   it('has no axe violations while showing the invalid-ID error', async () => {
     mockSettingsDefaults.gaId = 'GTM-ABC1234'
     const { container } = renderAdmin()

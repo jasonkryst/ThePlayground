@@ -1,6 +1,9 @@
 services:
   app:
-    build: .
+    build:
+      context: .
+      args:
+        PLAYGROUND_ANALYTICS: "${PLAYGROUND_ANALYTICS:-off}"
     ports:
       - "${PLAYGROUND_BIND_ADDR:-127.0.0.1}:32800:8080"
     read_only: true

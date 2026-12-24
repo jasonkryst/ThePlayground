@@ -181,6 +181,27 @@ describe('useMemorySession', () => {
     }))
   })
 
+  it("records the player's LOCAL calendar day as the score date, not the UTC day", async () => {
+    const originalTz = process.env.TZ
+    process.env.TZ = 'America/Chicago'
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-24T03:00:00Z')) // 21:00 CST on Dec 23
+    try {
+      const { result } = await renderSession()
+      for (let i = 0; i < 3; i++) {
+        const pair = findPair(result.current.tiles)
+        act(() => result.current.flipTile(pair[0]))
+        act(() => result.current.flipTile(pair[1]))
+        await act(async () => {})
+      }
+      await waitFor(() => expect(mockAddScore).toHaveBeenCalled())
+      expect(mockAddScore.mock.calls[0][0].date).toBe('2026-12-23')
+    } finally {
+      vi.useRealTimers()
+      process.env.TZ = originalTz
+    }
+  })
+
   it('persists a fastest-board time equal to the score record durationMs on completion', async () => {
     const { result } = await renderSession()
     vi.useFakeTimers()

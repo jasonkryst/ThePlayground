@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import FruitVeggieIdGame from './index'
+import { pinAudioPlays } from '../../../.storybook/pinAudioPlays'
 
 // The game's shuffle runs inside a useEffect gated on settings loaded from
 // useSettings(), so it fires during React's commit phase — after a plain
@@ -55,7 +56,7 @@ const seedIntroDismissed = (Story) => {
 export default {
   title: 'Games/FruitVeggieIdGame',
   component: FruitVeggieIdGame,
-  decorators: [pinRandom, seedIntroDismissed],
+  decorators: [pinRandom, seedIntroDismissed, pinAudioPlays],
 }
 
 export const Default = { args: { onGameEnd: () => {} } }

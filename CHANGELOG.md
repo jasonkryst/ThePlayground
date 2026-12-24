@@ -15,6 +15,10 @@ Fixes every finding from the 2026-12-24 full security audit (`docs/superpowers/s
 - **Proxy in a container (e.g. Nginx Proxy Manager):** attach both containers to a shared Docker network and forward to the app's container name on port `8080`. See [`docs/DEPLOYMENT.md` § Nginx Proxy Manager](docs/DEPLOYMENT.md#nginx-proxy-manager-npm). A containerised proxy can't reach the host's loopback.
 - **Proxy on another machine, VM or LXC:** set `PLAYGROUND_BIND_ADDR` to the interface it reaches, e.g. in your Portainer stack's environment variables.
 
+### ⚠️ Deployment change: Google Analytics now needs the `ga4` server profile
+
+The server's Content-Security-Policy no longer allows the Google tag host by default (SEC-11 follow-up, #286). The default image and build allow no third-party origin at all. **If you use Google Analytics**, build with `PLAYGROUND_ANALYTICS=ga4` (compose and Portainer environment variable), or pull the new `-ga4` image tags (`<version>-ga4`, `latest-ga4`). Otherwise GA stays blocked even with a Measurement ID entered.
+
 ### Security
 
 - **Production dependency (SEC-7, #282):** `es-toolkit` is now ≥ 1.53.1, fixing GHSA-mc5p-3gj7-h877 (high). It comes in through recharts, which never called the vulnerable `compat.template`, but the advisory would have failed the `npm-audit` gate.
@@ -33,8 +37,20 @@ Fixes every finding from the 2026-12-24 full security audit (`docs/superpowers/s
 - **Route lookup (SEC-12, #287):** `/game/:gameId` no longer resolves `Object.prototype` members. `/game/constructor`, `/game/__proto__` and similar now show "Game not found" instead of crashing.
 - **CSV export (SEC-13, #288):** fields starting with TAB, CR, LF, full-width `＝＋－＠`, or whitespace followed by a formula character are now defused too.
 - **Headers (SEC-14, #289):** added CSP `form-action 'self'`, `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Resource-Policy: same-origin`.
+- **Opt-in CSP for analytics (SEC-11 follow-up, #286):** the Google tag host moved out of the shared CSP into two build-time profiles, `nginx/csp-off.conf` (default: `script-src 'self'`, `connect-src 'self'`) and `nginx/csp-ga4.conf`, selected by the `PLAYGROUND_ANALYTICS` Docker build arg. An invalid value fails the build. The release workflow also builds, Trivy-scans and publishes a `-ga4` image variant, and the Admin GA hint explains the server requirement.
 - **CI gate (SEC-15, #290):** removed the stale react-router allowlist entry from the `npm-audit` gate. It would have failed its own 180-day re-review test on 2027-01-24. The gate now runs with no exceptions.
 - **Container hardening (SEC-16, #291):** besides the port change above, the compose service runs with a read-only root filesystem (`/tmp` tmpfs), `cap_drop: [ALL]`, `no-new-privileges`, `mem_limit: 128m` and `pids_limit: 100`.
+
+### Fixed
+
+- **Dates were a day off for anyone west of UTC.**
+  - **Recorded day.** Scores recorded `date` as the *UTC* day (`toISOString()`), so a game played after 6 pm in Chicago was stored, charted and bucketed under tomorrow.
+  - **Chart labels.** The Parent Dashboard parsed `YYYY-MM-DD` as UTC midnight and formatted it in local time, so every chart label showed the previous day ("12/22" for 2026-12-23).
+  - **Game of the Day.** It changed at 6 pm instead of local midnight.
+  - **The fix.** A new `src/utils/localDate.js` (`localDateString`, `formatCalendarDate`) is now used for score dates, "today", date-range presets, the heatmap end, the CSV filename and the Game of the Day. `src/__tests__/noUtcCalendarDates.test.js` fails if any source file derives a calendar day from `toISOString()` again. Scores saved before this release keep their original UTC day.
+- **Flaky Fruit & Veggie / Animal Sounds visual baselines.** Whether Chromium's autoplay or speech block landed before the screenshot was a race, so one committed baseline showed the "Tap 🔊 to hear it!" hint and the rest didn't. The new `.storybook/pinAudioPlays.jsx` decorator pins `audio.play()` and `speechSynthesis.speak()` to succeed. `e2e/visual.spec.js` waits past the old race window and asserts the hint is absent. The blocked hint keeps deterministic coverage in ReplayButton's Blocked story.
+- **`useGameSession` lint warnings (`react-hooks/exhaustive-deps`) are gone, with no behaviour change.** Queue-build helpers are now `useCallback`s keyed on what they read. The session-resume autosave reads the synchronously updated refs, still once per question transition. `npm run lint` now reports 0 problems.
+- **e2e date seeds** (`zoom-large-text`, `parent-dashboard`, `dashboard`) use local dates, matching the app.
 
 ### Added
 
@@ -50,6 +66,7 @@ Fixes every finding from the 2026-12-24 full security audit (`docs/superpowers/s
   - `ci.test.js`: no-allowlist gate and the future-exception rule.
   - `nginx/__tests__/securityHeaders.test.js`: an nginx location resolver, cache policy, COOP/CORP, `form-action`, and e2e-image parity.
 - `e2e/nginx-headers.spec.js` now boots nginx with the same read-only, no-capability flags as compose. It asserts `no-cache` and a 304 revalidation on every entry point, MIME types, the read-only root, and zero effective capabilities. The e2e image tag also moved from 1.30 to 1.31 to match the Dockerfile.
+- `nginx/__tests__/securityHeaders.test.js` also checks that DEPLOYMENT.md's annotated `nginx.conf` and `security-headers.conf` match the shipped files byte for byte. They had drifted.
 - `docs/DEPLOYMENT.md`: an Nginx Proxy Manager guide (shared network, proxy host settings, why *Cache Assets* stays off and no second CSP goes in *Advanced*) and Portainer/Proxmox notes.
 
 ## [1.2.5] - 2026-12-10

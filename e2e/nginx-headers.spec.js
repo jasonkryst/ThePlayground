@@ -37,7 +37,8 @@ const EXPECTED_SECURITY_HEADERS = {
 // resilient to reordering and easier to read on failure.
 const EXPECTED_CSP_DIRECTIVES = [
   `default-src 'self'`,
-  `script-src 'self' https://www.googletagmanager.com`,
+  `script-src 'self';`, // default `off` profile: no Google tag host (SEC-11)
+  `connect-src 'self';`,
   `object-src 'none'`,
   `frame-ancestors 'self'`,
   `form-action 'self'`, // SEC-14 (issue #289)
@@ -59,6 +60,8 @@ function assertSecurityHeaders(headers) {
   for (const directive of EXPECTED_CSP_DIRECTIVES) {
     expect(headers['content-security-policy'], 'missing content-security-policy header').toContain(directive)
   }
+  // Default profile allows no third-party origin anywhere (SEC-11 carry-over).
+  expect(headers['content-security-policy']).not.toMatch(/https?:/)
 }
 
 test.describe('nginx security headers (live container)', () => {
@@ -118,6 +121,8 @@ test.describe('nginx security headers (live container)', () => {
         '-v', `${fixtureDir}:/usr/share/nginx/html:ro`,
         '-v', `${path.join(REPO_ROOT, 'nginx.conf')}:/etc/nginx/conf.d/default.conf:ro`,
         '-v', `${path.join(REPO_ROOT, 'nginx', 'security-headers.conf')}:/etc/nginx/security-headers.conf:ro`,
+        // The Dockerfile's default CSP profile (PLAYGROUND_ANALYTICS=off).
+        '-v', `${path.join(REPO_ROOT, 'nginx', 'csp-off.conf')}:/etc/nginx/csp.conf:ro`,
         'nginxinc/nginx-unprivileged:1.31-alpine',
       ],
       { encoding: 'utf8' }
@@ -279,5 +284,51 @@ test.describe('nginx security headers (live container)', () => {
     const res = await request.get(`http://127.0.0.1:${containerPort}/assets/does-not-exist.js`)
     expect(res.status()).toBe(404)
     assertSecurityHeaders(res.headers())
+  })
+})
+
+// SEC-11 carry-over: the opt-in `ga4` CSP profile (PLAYGROUND_ANALYTICS=ga4)
+// is served when selected. A separate minimal container keeps the main
+// describe's shared fixture on the default profile.
+test.describe('nginx CSP analytics profile ga4 (live container)', () => {
+  test.skip(!dockerAvailable(), 'Docker is not available in this environment')
+  const NAME = `playground-nginx-ga4-test-${process.pid}`
+  let dir
+  let port
+
+  test.beforeAll(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'playground-nginx-ga4-'))
+    fs.chmodSync(dir, 0o755)
+    fs.writeFileSync(path.join(dir, 'index.html'), '<!doctype html><title>fixture</title>')
+    const run = spawnSync('docker', [
+      'run', '-d', '--rm', '--name', NAME, '-p', '127.0.0.1:0:8080',
+      '--read-only', '--tmpfs', '/tmp', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',
+      '-v', `${dir}:/usr/share/nginx/html:ro`,
+      '-v', `${path.join(REPO_ROOT, 'nginx.conf')}:/etc/nginx/conf.d/default.conf:ro`,
+      '-v', `${path.join(REPO_ROOT, 'nginx', 'security-headers.conf')}:/etc/nginx/security-headers.conf:ro`,
+      '-v', `${path.join(REPO_ROOT, 'nginx', 'csp-ga4.conf')}:/etc/nginx/csp.conf:ro`,
+      'nginxinc/nginx-unprivileged:1.31-alpine',
+    ], { encoding: 'utf8' })
+    if (run.status !== 0) throw new Error(`docker run failed: ${run.stderr}`)
+    port = Number(execFileSync('docker', ['port', NAME, '8080'], { encoding: 'utf8' }).trim().split(':').pop())
+  })
+
+  test.afterAll(() => {
+    spawnSync('docker', ['stop', NAME])
+    if (dir) fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  test('serves the ga4 CSP: Google tag script host and GA collection hosts allowed, all else unchanged', async ({ request }) => {
+    let res
+    await expect(async () => {
+      res = await request.get(`http://127.0.0.1:${port}/`)
+      expect(res.ok()).toBe(true)
+    }).toPass({ timeout: 50_000 })
+    const csp = res.headers()['content-security-policy']
+    expect(csp).toContain(`script-src 'self' https://www.googletagmanager.com;`)
+    expect(csp).toContain(`connect-src 'self' https://*.google-analytics.com https://*.googletagmanager.com;`)
+    expect(csp).toContain(`object-src 'none'`)
+    expect(csp).toContain(`form-action 'self'`)
+    expect(res.headers()['cross-origin-opener-policy']).toBe('same-origin')
   })
 })

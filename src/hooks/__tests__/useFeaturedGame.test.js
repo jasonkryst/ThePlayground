@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+import { renderHook } from '@testing-library/react'
 import useFeaturedGame, { hashDate } from '../useFeaturedGame'
 
 const manifests = [
@@ -55,5 +56,36 @@ describe('useFeaturedGame', () => {
       covered.add(idx)
     }
     expect(covered.size).toBeGreaterThan(1)
+  })
+})
+
+// The Game of the Day must change at the player's local midnight. It used to
+// key on the UTC date, so in Chicago it switched at 6pm.
+describe('useFeaturedGame — local-day rollover', () => {
+  const many = Array.from({ length: 37 }, (_, i) => ({ id: `game-${i}` }))
+
+  function featuredAt(isoInstant) {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(isoInstant))
+    try { return renderHook(() => useFeaturedGame(many)).result.current.id } finally { vi.useRealTimers() }
+  }
+
+  it('keeps the same game all local day: 9am and 9pm Chicago on Dec 23 agree', () => {
+    const originalTz = process.env.TZ
+    process.env.TZ = 'America/Chicago'
+    try {
+      expect(featuredAt('2026-12-24T03:00:00Z')).toBe(featuredAt('2026-12-23T15:00:00Z'))
+      expect(featuredAt('2026-12-24T03:00:00Z')).toBe(many[hashDate('2026-12-23') % many.length].id)
+    } finally { process.env.TZ = originalTz }
+  })
+
+  it('negative: does not follow the UTC day (9pm Chicago must not already be the Dec 24 game)', () => {
+    const originalTz = process.env.TZ
+    process.env.TZ = 'America/Chicago'
+    try {
+      // Guard against a vacuous pass: the two days must hash to different games.
+      expect(hashDate('2026-12-23') % many.length).not.toBe(hashDate('2026-12-24') % many.length)
+      expect(featuredAt('2026-12-24T03:00:00Z')).not.toBe(many[hashDate('2026-12-24') % many.length].id)
+    } finally { process.env.TZ = originalTz }
   })
 })

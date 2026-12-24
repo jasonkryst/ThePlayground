@@ -78,6 +78,8 @@ Mirrors the "known gaps" in `SECURITY.md` — each of these is acknowledged ther
 - ~~**Dependabot for Dockerfile base images**~~ — done (issue #148): `.github/dependabot.yml` now also tracks the `docker` ecosystem at the repo root, opening update PRs when `node:24-alpine` or `nginxinc/nginx-unprivileged:1.30-alpine` ship a new major.minor tag. npm remains deliberately untracked (guarded by a negative test in `.github/__tests__/dependabot.test.js`) — production deps are already gated by `audit-ci` in CI, a separate concern. This satisfies the "revisit if/when Dependabot is added" condition the 2026-07-18 container-hardening spec attached to its major.minor-over-digest base-image pinning choice; digest pinning itself is still a deliberate non-goal (see `docs/superpowers/specs/2026-07-18-container-hardening-design.md`), not something this change reopens on its own.
 - ~~**Node LTS for pipelines and codebase**~~ — done (issue #193): `.github/workflows/ci.yml`'s pipelines were already pinned to `node-version: 24` (Active LTS). The Dockerfile's build stage stayed on `node:26-alpine` (accepted deliberately — it reaches Active LTS in October 2026, and re-pinning to 24 now would just mean re-bumping again in six weeks), but the process gap that put it there without review is now closed: `.github/dependabot.yml` no longer auto-opens major-version bump PRs for the `node` docker dependency (Node only ever promotes even-numbered majors to LTS; odd majors never go LTS at all), and a static test (`nginx/__tests__/securityHeaders.test.js`) fails CI if the pinned major ever goes odd. `package.json` also gained an `engines.node` field (`>=24`) declaring the supported floor.
 
+Follow-ups fixed alongside, in 1.3.0: local-timezone calendar dates (scores, charts, presets, Game of the Day), deterministic audio-game visual baselines, and zero lint warnings. See `CHANGELOG.md`.
+
 Items from the **2026-12-24 full audit** (`docs/superpowers/specs/2026-12-24-security-audit-findings.md`), all fixed in 1.3.0:
 
 - ~~**Bump es-toolkit (SEC-7, High, not reachable)**~~: done (issue #282). `es-toolkit` ≥ 1.53.1 through recharts.
@@ -93,7 +95,7 @@ Items from the **2026-12-24 full audit** (`docs/superpowers/specs/2026-12-24-sec
   - `read_only`, `cap_drop: [ALL]`, `no-new-privileges`, and memory/pid limits.
   - Nginx Proxy Manager guide added to `docs/DEPLOYMENT.md`.
 - ~~**Strict GA ID validation (SEC-11, Low)**~~: done (issue #286). Only `^G-[A-Z0-9]{4,16}$` loads, and the Admin page flags anything else.
-  - Still open: making the Google tag host in the CSP opt-in per deployment, rather than always present. It needs a runtime-templated nginx config, which conflicts with SEC-16's read-only root, so it is left for a later decision (related: #192).
+  - ~~Making the Google tag host in the CSP opt-in~~: done as a build-time choice. `PLAYGROUND_ANALYTICS=off|ga4` selects `nginx/csp-off.conf` (the default, no third-party origin) or `nginx/csp-ga4.conf`, and the release workflow publishes a `-ga4` image variant. Runtime templating was ruled out because of SEC-16's read-only root. #192 (GA ID from an env var) remains a separate request.
 - ~~**Own-property `/game/:gameId` lookup (SEC-12, Low)**~~: done (issue #287), using a `Map`.
 - ~~**CSV defusal for TAB/CR/LF, full-width forms and whitespace-then-formula (SEC-13, Low)**~~: done (issue #288).
 - ~~**CSP `form-action`, COOP and CORP (SEC-14, Low)**~~: done (issue #289).

@@ -66,6 +66,31 @@ jobs:
           ignore-unfixed: true
           exit-code: 1
 
+      # SEC-11 carry-over: the default image's CSP allows no third-party
+      # origin (PLAYGROUND_ANALYTICS=off). Users of the prebuilt image can't
+      # pass build args, so each release also publishes a `-ga4` variant whose
+      # CSP allows the opt-in Google Analytics loader. Built and scanned
+      # exactly like the default image before anything is pushed.
+      - name: Build ga4 CSP-profile image (local, for scanning)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false
+          load: true
+          tags: playground:release-ga4
+          build-args: |
+            PLAYGROUND_ANALYTICS=ga4
+
+      - name: Vulnerability gate (fixable CRITICAL/HIGH findings) — ga4 variant about to be pushed
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: playground:release-ga4
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: 1
+
       - name: Log in to Docker Hub
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -93,3 +118,18 @@ jobs:
           docker tag playground:release "${{ steps.vars.outputs.ghcr_image }}:latest"
           docker push "${{ env.DOCKERHUB_IMAGE }}:latest"
           docker push "${{ steps.vars.outputs.ghcr_image }}:latest"
+
+      - name: Tag and push ga4 version tags
+        run: |
+          docker tag playground:release-ga4 "${{ env.DOCKERHUB_IMAGE }}:${{ steps.vars.outputs.version }}-ga4"
+          docker tag playground:release-ga4 "${{ steps.vars.outputs.ghcr_image }}:${{ steps.vars.outputs.version }}-ga4"
+          docker push "${{ env.DOCKERHUB_IMAGE }}:${{ steps.vars.outputs.version }}-ga4"
+          docker push "${{ steps.vars.outputs.ghcr_image }}:${{ steps.vars.outputs.version }}-ga4"
+
+      - name: Tag and push ga4 latest tag
+        if: steps.vars.outputs.is_latest == 'true'
+        run: |
+          docker tag playground:release-ga4 "${{ env.DOCKERHUB_IMAGE }}:latest-ga4"
+          docker tag playground:release-ga4 "${{ steps.vars.outputs.ghcr_image }}:latest-ga4"
+          docker push "${{ env.DOCKERHUB_IMAGE }}:latest-ga4"
+          docker push "${{ steps.vars.outputs.ghcr_image }}:latest-ga4"

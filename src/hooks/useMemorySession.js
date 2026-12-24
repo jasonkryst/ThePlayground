@@ -7,6 +7,7 @@ import useBadges from './useBadges'
 import { useOrientationGate } from '../components/OrientationGateContext'
 import { fireConfetti, fireFireworks } from '../lib/confetti'
 import buildDeck from '../utils/buildDeck'
+import { localDateString } from '../utils/localDate'
 
 export const MISMATCH_DELAY_MS = 1200
 export const COMPLETE_DELAY_MS = 2000
@@ -160,7 +161,7 @@ export default function useMemorySession({ gameId, items }) {
       gameId,
       score:      pairs,
       total:      pairs,
-      date:       new Date().toISOString().split('T')[0],
+      date:       localDateString(), // player's local day, not UTC
       timestamp:  Date.now(),
       flipAttempts:    flipAttemptsRef.current,
       mismatches:      mismatchesRef.current,

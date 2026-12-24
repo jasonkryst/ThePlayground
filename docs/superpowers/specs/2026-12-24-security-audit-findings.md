@@ -118,7 +118,13 @@ Controls re-verified as still holding: SEC-1 to SEC-5 (header include-everywhere
 
 Every finding above was fixed on branch `security/2026-12-24-audit-fixes` and released as **1.3.0**; see `CHANGELOG.md` § 1.3.0 for the per-finding detail. Each fix was written test-first, and each new guard was seen failing before the fix went in. For the live container checks, that meant running `e2e/nginx-headers.spec.js` against the pre-fix nginx config.
 
-**Partially resolved: SEC-11's "make the CSP Google tag host opt-in".** That would need nginx to render its config from an environment variable when the container starts, which means writing to the filesystem at startup. SEC-16's read-only root filesystem forbids exactly that. Strict GA4 ID validation is the primary control and is in place. The host-allowlist limitation is now stated accurately in SECURITY.md, and the opt-in CSP is left in `docs/ENHANCEMENTS.md` for a later decision (related: #192).
+**SEC-11's "make the CSP Google tag host opt-in"**: first deferred, then resolved the same day as a *build-time* choice. A runtime-rendered config would need nginx to write a file at container start, which SEC-16's read-only root filesystem forbids, but a build-time choice has no such problem. `PLAYGROUND_ANALYTICS=off` (default) or `ga4` selects `nginx/csp-off.conf` (no third-party origin) or `nginx/csp-ga4.conf`. The release workflow publishes a separately scanned `-ga4` image for prebuilt-image users.
+
+**Also fixed while verifying the remediation:** two e2e failures that also failed identically on untouched `main`:
+- A UTC/local date bug that made the Parent Dashboard label every date one day early west of UTC, and recorded evening sessions under the next day.
+- A visual-baseline race on the audio-game stories.
+
+Neither was a security issue; see `CHANGELOG.md` § 1.3.0 Fixed.
 
 ## Accepted / no action (unchanged)
 

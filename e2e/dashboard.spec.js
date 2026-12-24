@@ -82,7 +82,9 @@ test('recently-played badge appears for a game with seeded scores', async ({ pag
     // recently-played badge — only the matching GameCard in the grid/section
     // does. Seeding both games guarantees at least one badge-bearing grid
     // card is visible regardless of which game is featured today.
-    const today = new Date().toISOString().split('T')[0]
+    // Local calendar day, matching how the app stores score dates.
+    const d = new Date()
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
     const scores = [
       { gameId: 'animal-sounds', score: 8, total: 10, date: today, timestamp: Date.now() },
       { gameId: 'color-match', score: 8, total: 10, date: today, timestamp: Date.now() },

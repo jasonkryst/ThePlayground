@@ -156,7 +156,7 @@
     "animationsOff": "Desactivadas",
     "questionsPerSessionHeading": "Preguntas por sesión",
     "gaHeading": "Google Analytics",
-    "gaHint": "Ingresa tu ID de medición para habilitar el seguimiento de analíticas.",
+    "gaHint": "Ingresa tu ID de medición para habilitar el seguimiento de analíticas. El servidor también debe permitirlo: compílalo con PLAYGROUND_ANALYTICS=ga4 o usa la imagen -ga4 (consulta la guía de despliegue).",
     "gaLabel": "ID de medición de Google Analytics",
     "gaIdInvalidError": "No es un ID de medición válido de Google Analytics 4 (debe tener el formato G-XXXXXXXXXX). Las analíticas permanecerán desactivadas hasta que se corrija.",
     "timerHeading": "Temporizador",

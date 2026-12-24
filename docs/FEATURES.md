@@ -34,7 +34,7 @@ New games are auto-discovered: drop a folder into `src/games/` and it appears on
 - **Session resume** — a browser crash, tab close, reload, or even a deliberate exit mid-session leaves a resumable snapshot; reopening that game within 4 hours offers to continue where the child left off, or start fresh
 - **Installable / offline (PWA)** — installs to a home screen like a native app; a service worker precaches the app shell plus every game's images and audio, so a game already visited once keeps working fully offline (car/travel use) — updates activate silently on the next load, with no interrupting prompt
 - **Version display** — app version shown in the dashboard footer; game version shown alongside it on game routes
-- **Google Analytics** — optional GA4 tracking configured at runtime via the admin page; fires page view events on every React Router navigation (off by default — see [`SECURITY.md`](../SECURITY.md))
+- **Google Analytics** — optional GA4 tracking configured at runtime via the admin page; one cookieless, path-only page view per React Router navigation. Needs the `ga4` server CSP profile (off by default — see [`SECURITY.md`](../SECURITY.md))
 
 ## Dashboard
 

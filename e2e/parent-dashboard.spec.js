@@ -3,13 +3,19 @@ import AxeBuilder from '@axe-core/playwright'
 
 const DAY = 86_400_000
 
+// Scores store the player's LOCAL calendar day (src/utils/localDate.js);
+// seed the same way so evening runs west of UTC don't land on "tomorrow".
+function localDateString(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 function seedScores(daysAgoList) {
   const now = Date.now()
   return daysAgoList.map((daysAgo, i) => ({
     gameId: 'animal-sounds',
     score: 8,
     total: 10,
-    date: new Date(now - daysAgo * DAY).toISOString().split('T')[0],
+    date: localDateString(new Date(now - daysAgo * DAY)),
     timestamp: now - daysAgo * DAY,
     peakStreak: 4,
     timings: [{ questionIndex: 0, itemId: `item-${i}`, correct: true, durationMs: 1000 }],
@@ -49,8 +55,8 @@ test('Session History section lists raw sessions and narrows with the date filte
 test('custom range via date inputs updates the dashboard and persists across a reload', async ({ page }) => {
   await page.goto('/parent')
 
-  const from = new Date(Date.now() - 20 * DAY).toISOString().split('T')[0]
-  const to   = new Date(Date.now() - 5  * DAY).toISOString().split('T')[0]
+  const from = localDateString(new Date(Date.now() - 20 * DAY))
+  const to   = localDateString(new Date(Date.now() - 5  * DAY))
   await page.getByLabel('From').fill(from)
   // "To" is a substring of other accessible names on this page ("Back to home",
   // "Streak History"), so getByLabel's default substring match resolves to 4

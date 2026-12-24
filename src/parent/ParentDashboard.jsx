@@ -31,6 +31,7 @@ import {
 } from '../utils/dateRangeUtils'
 import DateRangeFilter from './DateRangeFilter'
 import './ParentDashboard.css'
+import { localDateString, formatCalendarDate as formatDate } from '../utils/localDate'
 
 // One distinct stroke color per game line in charts
 const CHART_COLORS = ['#006C7A', '#00695C', '#6A4FA3', '#8E24AA']
@@ -41,9 +42,6 @@ const GAME_ITEM_NS = {
   'color-match':   'color',
 }
 
-function formatDate(dateStr, locale = 'en') {
-  return new Intl.DateTimeFormat(locale, { month: 'numeric', day: 'numeric' }).format(new Date(dateStr))
-}
 
 function formatMs(ms) {
   return `${(ms / 1000).toFixed(1)}s`
@@ -335,7 +333,7 @@ export default function ParentDashboard({ manifests = [] }) {
 
   function handleExport() {
     const csv   = buildCsvContent(filteredScores)
-    const today = new Date().toISOString().split('T')[0]
+    const today = localDateString()
     downloadCsv(`playground-scores-${today}.csv`, csv)
   }
 

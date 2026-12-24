@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useOrientationGate } from '../components/OrientationGateContext'
 import useSettings from './useSettings'
 import useScores from './useScores'
@@ -12,6 +12,7 @@ import buildQueue from '../utils/buildQueue'
 import reinsertMissed from '../utils/reinsertMissed'
 import adapter from '../storage/index'
 import { isResumeValid } from '../utils/sessionResume'
+import { localDateString } from '../utils/localDate'
 
 function resolveMaxTries(maxTries) {
   if (maxTries === 'unlimited') return Infinity
@@ -206,9 +207,12 @@ export default function useGameSession({ gameId, items }) {
 
   useEffect(() => { itemStatsRef.current = itemStats }, [itemStats])
 
-  function selectionWeightFn() {
-    return adaptiveItemSelectionEnabled ? item => computeItemWeight(itemStatsRef.current, item.id) : null
-  }
+  // useCallback (not a plain function) so the queue-build effect below can
+  // list it as a dependency without rebuilding the queue on every render: it
+  // only changes when adaptiveItemSelectionEnabled does (already a trigger).
+  const selectionWeightFn = useCallback(() => (
+    adaptiveItemSelectionEnabled ? item => computeItemWeight(itemStatsRef.current, item.id) : null
+  ), [adaptiveItemSelectionEnabled])
 
   // Snapshots a freshly built queue from refs (always up to date the
   // instant the queue exists — score/index/etc. are reset via refs before
@@ -218,13 +222,13 @@ export default function useGameSession({ gameId, items }) {
   // one render pass later — closing the window a fast subsequent navigation
   // (e.g. e2e/admin.spec.js's Start Fresh flow, issues #147/#165) could
   // otherwise race past before the state-driven effect below ever runs.
-  function persistFreshSessionResume(q) {
+  const persistFreshSessionResume = useCallback(q => {
     adapter.saveSessionResume({
       gameId, queue: q, index: indexRef.current, score: scoreRef.current,
       streak: streakRef.current, missed: missedRef.current, timings: timingsRef.current,
       peakStreak: peakStreakRef.current, savedAt: Date.now(),
     })
-  }
+  }, [gameId])
 
   useEffect(() => {
     if (!sessionReady || !numChoices || !questionsPerSession) return
@@ -233,7 +237,7 @@ export default function useGameSession({ gameId, items }) {
     queueRef.current = q
     setQueue(q)
     persistFreshSessionResume(q)
-  }, [sessionReady, numChoices, questionsPerSession, items, adaptiveItemSelectionEnabled])
+  }, [sessionReady, numChoices, questionsPerSession, items, selectionWeightFn, persistFreshSessionResume])
 
   // Persists a resumable snapshot once per question transition (not
   // per-tap): score/streak/missed/timings all finish updating, synchronously,
@@ -247,8 +251,13 @@ export default function useGameSession({ gameId, items }) {
   useEffect(() => {
     if (done) { adapter.clearSessionResume(); return }
     if (!queue.length) return
+    // Read score/streak/missed/timings from their refs, not state: the refs
+    // are updated synchronously before each matching setState, so they hold
+    // exactly the committed values here. Depending on the state instead would
+    // re-save on every tap rather than once per question transition.
     adapter.saveSessionResume({
-      gameId, queue, index, score, streak, missed, timings,
+      gameId, queue, index, score: scoreRef.current, streak: streakRef.current,
+      missed: missedRef.current, timings: timingsRef.current,
       peakStreak: peakStreakRef.current, savedAt: Date.now(),
     })
   }, [gameId, queue, index, done])
@@ -480,7 +489,7 @@ export default function useGameSession({ gameId, items }) {
       gameId,
       score:      scoreRef.current,
       total,
-      date:       new Date().toISOString().split('T')[0],
+      date:       localDateString(), // player's local day, not UTC
       timestamp:  Date.now(),
       timings:    timingsRef.current,
       peakStreak: peakStreakRef.current,

@@ -164,7 +164,7 @@
     "animationsOff": "Wyłączone",
     "questionsPerSessionHeading": "Liczba pytań na sesję",
     "gaHeading": "Google Analytics",
-    "gaHint": "Wpisz swój identyfikator pomiaru, aby włączyć śledzenie analityczne.",
+    "gaHint": "Wpisz swój identyfikator pomiaru, aby włączyć śledzenie analityczne. Serwer musi też na to zezwalać: zbuduj go z PLAYGROUND_ANALYTICS=ga4 lub użyj obrazu -ga4 (zobacz przewodnik wdrożenia).",
     "gaLabel": "Identyfikator pomiaru Google Analytics",
     "gaIdInvalidError": "To nie jest prawidłowy identyfikator pomiaru Google Analytics 4 (powinien wyglądać jak G-XXXXXXXXXX). Analityka pozostanie wyłączona, dopóki nie zostanie poprawiony.",
     "timerHeading": "Stoper",
