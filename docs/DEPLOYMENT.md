@@ -135,7 +135,11 @@ services:
 - **`${PLAYGROUND_BIND_ADDR:-127.0.0.1}:32800:8080`**: nginx listens on 8080 inside the container, because its non-root user can't bind the privileged port 80. The host side is **loopback by default** (SEC-16, issue #291).
   - Docker publishes ports *ahead of* host firewall rules, so the old `32800:8080` (all interfaces) made the app reachable over plain HTTP from the whole LAN, bypassing your reverse proxy's TLS and headers.
   - If the proxy runs on the same host, leave the default.
-  - If the proxy runs on a *different* machine, VM or LXC, set `PLAYGROUND_BIND_ADDR` to the one host interface it reaches you on (for example `PLAYGROUND_BIND_ADDR=192.168.10.20` in a `.env` file or your stack's environment variables). Prefer a shared Docker network ([below](#nginx-proxy-manager-npm)) over publishing at all.
+  - If the proxy runs on a *different* machine, VM or LXC, set `PLAYGROUND_BIND_ADDR` to **the Docker host's own LAN IP**: the address the proxy connects *to*, not the proxy's own address. For example, if the Docker VM is `192.168.10.20` and NPM is `192.168.10.4`, set `PLAYGROUND_BIND_ADDR=192.168.10.20` (in a `.env` file or your stack's environment variables) and point NPM at `192.168.10.20:32800`.
+    - It's a single plain IP, with no `/32` or other CIDR suffix. Compose rejects that ("invalid IP address").
+    - It is not an allow-list. Entering the proxy's IP fails with "cannot assign requested address", because that address doesn't exist on the Docker host. Find the host's IP with `ip -4 -br addr` on it (the LAN interface, not `docker0`/`br-…`).
+    - To let *only* the proxy reach the port, add a rule in a firewall outside the guest, such as the Proxmox firewall on the Docker VM/LXC (allow TCP 32800 from the proxy's IP, drop the rest). Docker's published-port rules bypass the guest's own firewall, so a rule there won't do it.
+    - Prefer a shared Docker network ([below](#nginx-proxy-manager-npm)) over publishing at all.
   - Change `32800` if that port is taken.
 - **`build.args.PLAYGROUND_ANALYTICS`**: selects the CSP profile, `off` (default) or `ga4`. See [the CSP profiles below](#nginx-configuration-annotated).
 - **`read_only`, `tmpfs: [/tmp]`, `cap_drop: [ALL]`, `no-new-privileges`**: a read-only root filesystem (nginx writes only its pid and temp files, to the `/tmp` tmpfs), no Linux capabilities, and no privilege escalation. A compromised nginx can't modify the image or gain root. `e2e/nginx-headers.spec.js` boots nginx under exactly these flags.
@@ -353,7 +357,7 @@ networks:
 
 In NPM's proxy host, set **Forward Hostname / IP** to the app's container name and **Forward Port** to `8080`.
 
-If NPM runs elsewhere (another VM or LXC), keep `ports:` and set `PLAYGROUND_BIND_ADDR` to the single interface NPM reaches. Then point NPM at `<that-ip>:32800`.
+If NPM runs elsewhere (another VM or LXC), keep `ports:` and set `PLAYGROUND_BIND_ADDR` to the **Docker host's own** LAN IP, not the proxy's, with no `/32`. Then point NPM at `<docker-host-ip>:32800`. To limit the port to NPM alone, use the Proxmox firewall on the Docker VM/LXC (see the `PLAYGROUND_BIND_ADDR` notes [above](#docker)).
 
 **2. NPM proxy host settings:**
 
@@ -400,6 +404,8 @@ Consequences worth understanding before you rely on the data:
 | A replaced sound file still plays the old audio | mp3s cache for 7 days by design | Wait out the TTL, hard-refresh, or rename the file (a new name bypasses every cache) |
 | `docker compose up` fails: port already allocated | Host port 32800 in use | Change the middle number of `ports:` in `docker-compose.yml` (e.g. `"${PLAYGROUND_BIND_ADDR:-127.0.0.1}:8081:8080"`) |
 | Reverse proxy gets "connection refused" / 502 after upgrading to 1.3.0 | The port now binds to `127.0.0.1` by default (SEC-16), and the proxy is on another host or in a container that can't reach the host's loopback | Put the proxy and app on a shared Docker network ([NPM](#nginx-proxy-manager-npm)), or set `PLAYGROUND_BIND_ADDR` to the interface the proxy reaches |
+| Portainer/compose: `invalid IP address: 10.0.2.4/32` | `PLAYGROUND_BIND_ADDR` has a CIDR suffix | Use a single plain IP, without `/32` |
+| `failed to bind host port <ip>:32800/tcp: cannot assign requested address` | `PLAYGROUND_BIND_ADDR` isn't an address on the Docker host (often the proxy's IP was entered) | Use the Docker host's own LAN IP (`ip -4 -br addr` on the host). To restrict access to the proxy, use the Proxmox firewall |
 | Visiting `http://<host-ip>:32800` directly no longer works | Intended since 1.3.0: the container is meant to be reached only through the proxy | Use the proxy's HTTPS URL, or set `PLAYGROUND_BIND_ADDR` |
 | Scores/settings vanished | Browser site data was cleared, or a different browser/device/profile is in use | Restore expectations, not data — see [Data persistence](#data-persistence--backup); export CSV periodically if the history matters |
 | Dev server doesn't pick up file changes | Editor writing via a path the poller misses (rare) | The watcher already polls every 300 ms (`vite.config.js`); restart `npm run dev` |

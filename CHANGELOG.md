@@ -13,7 +13,7 @@ Fixes every finding from the 2026-12-24 full security audit (`docs/superpowers/s
 
 - **Proxy on the same host, not in a container:** nothing to do.
 - **Proxy in a container (e.g. Nginx Proxy Manager):** attach both containers to a shared Docker network and forward to the app's container name on port `8080`. See [`docs/DEPLOYMENT.md` § Nginx Proxy Manager](docs/DEPLOYMENT.md#nginx-proxy-manager-npm). A containerised proxy can't reach the host's loopback.
-- **Proxy on another machine, VM or LXC:** set `PLAYGROUND_BIND_ADDR` to the interface it reaches, e.g. in your Portainer stack's environment variables.
+- **Proxy on another machine, VM or LXC:** set `PLAYGROUND_BIND_ADDR` to the **Docker host's own** LAN IP (not the proxy's, and no `/32`), e.g. in your Portainer stack's environment variables. To restrict the port to the proxy, use a firewall outside the guest, such as Proxmox's. See `docs/DEPLOYMENT.md`.
 
 ### ⚠️ Deployment change: Google Analytics now needs the `ga4` server profile
 
