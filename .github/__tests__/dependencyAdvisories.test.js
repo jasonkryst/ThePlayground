@@ -81,9 +81,20 @@ describe('fixed advisories stay fixed (package-lock.json)', () => {
     }
   })
 
-  it('glob is overridden to ^14.0.2 for exactly its two affected consumers (workbox-build, docgen-typescript)', () => {
-    expect(pkg.overrides?.['workbox-build']?.glob).toBe('^14.0.2')
-    expect(pkg.overrides?.['@joshwooding/vite-plugin-react-docgen-typescript']?.glob).toBe('^14.0.2')
+  it('glob is overridden to ^14.0.6 for exactly its two affected consumers (workbox-build, docgen-typescript)', () => {
+    // Floor raised from ^14.0.2 to ^14.0.6 for GHSA-qxr8-q827-836c / GHSA-c6wh-w8c3-cv3g (2026-12-24, SEC-8).
+    expect(pkg.overrides?.['workbox-build']?.glob).toBe('^14.0.6')
+    expect(pkg.overrides?.['@joshwooding/vite-plugin-react-docgen-typescript']?.glob).toBe('^14.0.6')
+  })
+
+  it('terser is overridden to ^5.51.3 (GHSA-6jpm-p5cq-9q44; @rollup/plugin-terser via workbox pinned an older 5.x)', () => {
+    expect(pkg.overrides?.terser).toBe('^5.51.3')
+  })
+
+  it('negative: every terser consumer is on major 5 (so the global terser override cannot cross a breaking major)', () => {
+    const copies = installed('terser')
+    expect(copies.length).toBeGreaterThan(0)
+    for (const { at, version } of copies) expect(version.split('.')[0], `${at}@${version}`).toBe('5')
   })
 
   it('negative: glob is not overridden globally (glob 7 consumers predate the advisory and use a different API)', () => {
@@ -129,6 +140,112 @@ describe('fixed advisories stay fixed (package-lock.json)', () => {
     const floor = range => range.replace(/^[\^~]/, '')
     expect(cmp(floor(pkg.dependencies['react-router-dom']), '7.18.5')).toBeGreaterThanOrEqual(0)
     expect(cmp(floor(pkg.dependencies.i18next), '26.3.4')).toBeGreaterThanOrEqual(0)
+  })
+})
+
+// 2026-12-24 full audit: SEC-7 (issue #282, production tree) and SEC-8
+// (issue #283, dev tree). Ranges are copied from each advisory; the
+// `toBeGreaterThan(0)` checks keep every loop from passing vacuously.
+describe('2026-12-24 audit: SEC-7 / SEC-8 advisories stay fixed', () => {
+  /** Every installed copy must sit outside [min, maxExclusive). */
+  function expectNoneInRange(name, min, maxExclusive) {
+    const copies = installed(name)
+    expect(copies.length, `${name} is not installed at all`).toBeGreaterThan(0)
+    for (const { at, version } of copies) {
+      expect(inRange(version, min, maxExclusive), `${at}@${version}`).toBe(false)
+    }
+  }
+
+  it('SEC-7 negative: no es-toolkit copy is in the GHSA-mc5p-3gj7-h877 range (1.26.0 – 1.53.0)', () => {
+    expectNoneInRange('es-toolkit', '1.26.0', '1.53.1')
+  })
+
+  it('SEC-7: es-toolkit (via recharts) is still a production dependency, so this guard is meaningful', () => {
+    expect(installed('es-toolkit').some(c => !c.dev)).toBe(true)
+  })
+
+  it('SEC-8 negative: no vite copy is in the GHSA-p4f5-76q4-ffq7 range (4.0.0 – 6.4.5, dev-server RCE)', () => {
+    expectNoneInRange('vite', '4.0.0', '6.4.6')
+  })
+
+  it('SEC-8: package.json declares a patched vite floor (a fresh resolve cannot regress)', () => {
+    const floor = pkg.devDependencies.vite.replace(/^[\^~]/, '')
+    expect(cmp(floor, '6.4.6')).toBeGreaterThanOrEqual(0)
+  })
+
+  it('SEC-8 negative: no ws copy is in the GHSA-37g9-w4hg-h9qr range (8.0.0 – 8.22.x)', () => {
+    expectNoneInRange('ws', '8.0.0', '8.23.0')
+  })
+
+  it('SEC-8 negative: no parse5 copy is in the GHSA-wp8c-jm64-5g84 range (7.0.0 – 8.1.0)', () => {
+    expectNoneInRange('parse5', '7.0.0', '8.1.1')
+  })
+
+  it('SEC-8 negative: no glob copy is in the GHSA-qxr8-q827-836c / GHSA-c6wh-w8c3-cv3g ranges (13.0.5 – 14.0.5)', () => {
+    expectNoneInRange('glob', '13.0.5', '14.0.6')
+  })
+
+  it('SEC-8 negative: no terser copy is in the GHSA-6jpm-p5cq-9q44 range (5.0.0 – 5.51.2)', () => {
+    expectNoneInRange('terser', '5.0.0', '5.51.3')
+  })
+
+  it('SEC-8 negative: no postcss-selector-parser copy is in the GHSA-67xj-gfww-g738 range (7.0.0 – 7.1.7)', () => {
+    expectNoneInRange('postcss-selector-parser', '7.0.0', '7.1.8')
+  })
+
+  it('SEC-8 negative: no semver copy outside Stryker is in a GHSA-rfgr-cjwv-66j6 range', () => {
+    const vulnerable = installed('semver')
+      .filter(({ version }) => inRange(version, '6.0.0', '6.3.2') || inRange(version, '7.0.0', '7.8.6'))
+      .filter(({ at }) => !at.includes('@stryker-mutator/'))
+    expect(vulnerable.map(c => `${c.at}@${c.version}`)).toEqual([])
+  })
+
+  it('SEC-8 negative: semver is never a production dependency (Stryker-only dismissal rationale)', () => {
+    for (const { at, version, dev } of installed('semver')) {
+      expect(dev, `${at}@${version} is in the production tree`).toBe(true)
+    }
+  })
+
+  it('SEC-8 negative: no minimatch copy outside Stryker is in any 2026-12 advisory range (7.0.0 – 11.0.9)', () => {
+    const vulnerable = installed('minimatch')
+      .filter(({ version }) => inRange(version, '7.0.0', '11.0.10'))
+      .filter(({ at }) => !at.includes('@stryker-mutator/'))
+    expect(vulnerable.map(c => `${c.at}@${c.version}`)).toEqual([])
+  })
+
+  it('SEC-8: the Storybook dev server is bound to loopback, never the LAN (vite dev-server exposure)', () => {
+    expect(pkg.scripts.storybook).toMatch(/--host[ =]127\.0\.0\.1\b/)
+  })
+
+  it('SEC-8 negative: no dev-server script binds to all interfaces', () => {
+    for (const [name, script] of Object.entries(pkg.scripts)) {
+      expect(script, `scripts.${name}`).not.toMatch(ALL_INTERFACES_HOST)
+    }
+  })
+
+  // A bare `--host` (vite/storybook: "listen on all addresses") or an explicit
+  // all-interfaces value — but not `--host 127.0.0.1`.
+  const ALL_INTERFACES_HOST = /--host(?:[ =](?:0\.0\.0\.0|::|true)(?=\s|$)|(?=\s+-|\s*$))/
+
+  it.each([
+    ['vite --host', true],
+    ['vite --host --port 5173', true],
+    ['vite --host 0.0.0.0', true],
+    ['vite --host=::', true],
+    ['storybook dev -p 6006 --host 127.0.0.1', false],
+    ['vite --host=localhost', false],
+    ['vite', false],
+  ])('ALL_INTERFACES_HOST (validator): %s → %s', (script, expected) => {
+    expect(ALL_INTERFACES_HOST.test(script)).toBe(expected)
+  })
+
+  it('SEC-8: vite.config.js never sets server.host / preview.host to an all-interfaces value', () => {
+    const viteConfig = fs.readFileSync(path.join(REPO_ROOT, 'vite.config.js'), 'utf8')
+    expect(viteConfig).not.toMatch(/host\s*:\s*(true|['"]0\.0\.0\.0['"]|['"]::['"])/)
+  })
+
+  it.each(['GHSA-mc5p-3gj7-h877', 'GHSA-p4f5-76q4-ffq7', 'GHSA-rfgr-cjwv-66j6'])('SECURITY.md documents %s', ghsa => {
+    expect(securityMd).toContain(ghsa)
   })
 })
 

@@ -5,14 +5,14 @@ import { fileURLToPath } from 'node:url'
 
 // Issue #96: proves the service worker/manifest actually work under this
 // app's real, locked-down CSP (`default-src 'self'; script-src 'self'
-// https://www.googletagmanager.com; ...` in nginx/security-headers.conf).
+// ...` in nginx/csp-off.conf, the default profile security-headers.conf includes).
 // e2e/pwa.spec.js already proves the feature works via `vite preview`, but
 // that sends no CSP header at all, so it can't catch a CSP-caused break --
 // same reasoning e2e/confetti-csp.spec.js gives for testing confetti's
 // Worker usage against the real headers instead of just the dev server.
 //
 // Boots the same pinned nginx image the Dockerfile ships
-// (nginxinc/nginx-unprivileged:1.30-alpine), serving a real `npm run build`
+// (nginxinc/nginx-unprivileged:1.31-alpine), serving a real `npm run build`
 // output with the real nginx.conf/security-headers.conf. Requires Docker;
 // skips (not fails) when unavailable so `npm run e2e` still runs on
 // machines without it.
@@ -56,7 +56,9 @@ test.describe('PWA service worker under the real production CSP (issue #96)', ()
         '-v', `${path.join(REPO_ROOT, 'dist')}:/usr/share/nginx/html:ro`,
         '-v', `${path.join(REPO_ROOT, 'nginx.conf')}:/etc/nginx/conf.d/default.conf:ro`,
         '-v', `${path.join(REPO_ROOT, 'nginx', 'security-headers.conf')}:/etc/nginx/security-headers.conf:ro`,
-        'nginxinc/nginx-unprivileged:1.30-alpine',
+        // Default CSP profile (PLAYGROUND_ANALYTICS=off), as the Dockerfile ships it.
+        '-v', `${path.join(REPO_ROOT, 'nginx', 'csp-off.conf')}:/etc/nginx/csp.conf:ro`,
+        'nginxinc/nginx-unprivileged:1.31-alpine',
       ],
       { encoding: 'utf8' }
     )

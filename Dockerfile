@@ -20,6 +20,11 @@ RUN apk update && apk upgrade --no-cache
 USER 101
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY nginx/security-headers.conf /etc/nginx/security-headers.conf
+# CSP profile (SEC-11): `off` (default) allows no third-party origin; `ga4`
+# allows the opt-in Google Analytics loader. Any other value fails the build,
+# because there is no matching file to copy.
+ARG PLAYGROUND_ANALYTICS=off
+COPY nginx/csp-${PLAYGROUND_ANALYTICS}.conf /etc/nginx/csp.conf
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 8080
 CMD ["nginx", "-g", "daemon off;"]

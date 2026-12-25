@@ -35,6 +35,14 @@ async function startMemoryBoard(page) {
 
 // Mirrors ParentDashboard.jsx's own date formatting so tick-label assertions
 // below can compute an exact expected value instead of a fragile length check.
+// Scores store the player's LOCAL calendar day (src/utils/localDate.js), so the
+// seed and the expectation both use local dates too. (They used to use UTC
+// `toISOString()` dates, and the app parsed them back as UTC midnight then
+// formatted in local time, so this test failed west of UTC.)
+function localDateString(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 function formatDate(dateStr) {
   const [, m, d] = dateStr.split('-')
   return `${parseInt(m)}/${parseInt(d)}`
@@ -46,7 +54,7 @@ function seedParentScores(daysAgoList) {
     gameId: i % 2 === 0 ? 'animal-sounds' : 'color-match',
     score: 8,
     total: 10,
-    date: new Date(now - daysAgo * DAY).toISOString().split('T')[0],
+    date: localDateString(new Date(now - daysAgo * DAY)),
     timestamp: now - daysAgo * DAY,
     peakStreak: 4,
     timings: [{ questionIndex: 0, itemId: `item-${i}`, correct: true, durationMs: 1000 + i * 100 }],
@@ -197,7 +205,7 @@ test.describe('parent dashboard: chart-axis labels and heatmap alignment under l
     await simulateLargeText(page, 2)
     await page.waitForTimeout(100)
 
-    const expectedLastTick = formatDate(new Date(Date.now() - 1 * DAY).toISOString().split('T')[0])
+    const expectedLastTick = formatDate(localDateString(new Date(Date.now() - 1 * DAY)))
     // Scope to the score-trend chart's own x-axis -- the page has two charts,
     // and .last() over an unscoped selector can land on the response-time
     // chart's y-axis tick ("1.4s") instead.

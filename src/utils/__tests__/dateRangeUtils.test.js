@@ -132,3 +132,14 @@ describe('computeMonthLabels', () => {
     expect(computeMonthLabels([], 'en')).toEqual([])
   })
 })
+
+// Presets end on the player's local "today" (scores store local dates).
+describe('resolvePresetRange — local today', () => {
+  it('ends on the local calendar day for a Chicago evening (UTC is already the next day)', () => {
+    const originalTz = process.env.TZ
+    process.env.TZ = 'America/Chicago'
+    try {
+      expect(resolvePresetRange('7d', new Date('2026-12-24T03:00:00Z'))).toEqual({ start: '2026-12-17', end: '2026-12-23' })
+    } finally { process.env.TZ = originalTz }
+  })
+})

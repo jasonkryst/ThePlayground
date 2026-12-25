@@ -5,6 +5,7 @@ import useBadges from '../hooks/useBadges'
 import BadgeGallery from '../components/BadgeGallery'
 import LocaleSelector from '../components/LocaleSelector'
 import { SUPPORTED_LOCALES } from '../i18n'
+import { isValidGaId } from '../lib/analytics'
 import './AdminPage.css'
 
 export default function AdminPage({ manifests = [] }) {
@@ -21,6 +22,9 @@ export default function AdminPage({ manifests = [] }) {
   const [pinDraft, setPinDraft] = useState('')
   const [pinConfirmDraft, setPinConfirmDraft] = useState('')
   const [pinError, setPinError] = useState(null) // 'mismatch' | 'invalid' | null
+  // SEC-11: only GA4 Measurement IDs ever load (src/lib/analytics.js); say so
+  // rather than silently ignoring e.g. a Tag Manager container ID.
+  const gaIdInvalid = Boolean(settings.gaId?.trim()) && !isValidGaId(settings.gaId)
 
   function handleSetPin() {
     if (!/^\d{4}$/.test(pinDraft)) {
@@ -226,8 +230,15 @@ export default function AdminPage({ manifests = [] }) {
                 value={settings.gaId || ''}
                 onChange={e => updateSetting('gaId', e.target.value)}
                 aria-label={t('admin.gaLabel')}
+                aria-invalid={gaIdInvalid || undefined}
+                aria-describedby={gaIdInvalid ? 'admin-ga-id-error' : undefined}
+                maxLength={32}
                 spellCheck={false}
+                autoComplete="off"
               />
+              {gaIdInvalid && (
+                <p id="admin-ga-id-error" className="admin__tag-error">{t('admin.gaIdInvalidError')}</p>
+              )}
             </div>
 
             <div className="admin__section">

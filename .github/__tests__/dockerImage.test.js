@@ -118,4 +118,69 @@ describe('.github/workflows/docker-image.yml', () => {
     const steps = jobSteps().filter(s => s.run && s.run.includes(':latest'))
     expect(steps.every(s => s.if === "steps.vars.outputs.is_latest == 'true'")).toBe(true)
   })
+
+  // SEC-11 carry-over: the CSP's Google tag host is now opt-in at build time
+  // (PLAYGROUND_ANALYTICS). Prebuilt-image users can't pass build args, so
+  // each release also publishes a separately built and scanned `-ga4` variant.
+  describe('ga4 CSP-profile image variant (SEC-11 carry-over)', () => {
+    const builds = () => jobSteps().filter(s => s.uses && s.uses.startsWith('docker/build-push-action'))
+    const scans = () => jobSteps().filter(s => s.uses && s.uses.startsWith('aquasecurity/trivy-action'))
+
+    it('the default image is built with the default (off) CSP profile, no analytics build arg', () => {
+      const def = builds().find(s => s.with.tags === 'playground:release')
+      expect(String(def.with['build-args'] ?? '')).not.toMatch(/PLAYGROUND_ANALYTICS=(?!off\b)/)
+    })
+
+    it('builds a ga4 variant locally, without pushing, with PLAYGROUND_ANALYTICS=ga4', () => {
+      const ga4 = builds().find(s => s.with.tags === 'playground:release-ga4')
+      expect(ga4).toBeDefined()
+      expect(ga4.with.push).toBe(false)
+      expect(ga4.with.load).toBe(true)
+      expect(String(ga4.with['build-args'])).toMatch(/^PLAYGROUND_ANALYTICS=ga4$/m)
+    })
+
+    it('Trivy-gates the ga4 variant with the same fixable CRITICAL/HIGH gate, before any push', () => {
+      const steps = jobSteps()
+      const scanIndex = steps.findIndex(s => s.uses?.startsWith('aquasecurity/trivy-action') && s.with['image-ref'] === 'playground:release-ga4')
+      const firstPushIndex = steps.findIndex(s => s.run && s.run.includes('docker push'))
+      expect(scanIndex).toBeGreaterThanOrEqual(0)
+      expect(firstPushIndex).toBeGreaterThan(scanIndex)
+      const scan = steps[scanIndex]
+      expect(scan.with.severity).toBe('CRITICAL,HIGH')
+      expect(scan.with['ignore-unfixed']).toBe(true)
+      expect(String(scan.with['exit-code'])).toBe('1')
+      expect(scan['continue-on-error']).toBeUndefined()
+    })
+
+    it('every built image is scanned (no build without a matching scan)', () => {
+      const scanned = new Set(scans().map(s => s.with['image-ref']))
+      for (const b of builds()) expect(scanned.has(b.with.tags), b.with.tags).toBe(true)
+    })
+
+    it('pushes <version>-ga4 to both registries from the scanned ga4 image', () => {
+      const step = jobSteps().find(s => s.name === 'Tag and push ga4 version tags')
+      expect(step).toBeDefined()
+      expect(step.run).toMatch(/docker tag playground:release-ga4 .*DOCKERHUB_IMAGE.*:.*version.*-ga4/)
+      expect(step.run).toMatch(/docker push .*ghcr_image.*-ga4/)
+    })
+
+    it('pushes latest-ga4 only when is_latest is true', () => {
+      const step = jobSteps().find(s => s.name === 'Tag and push ga4 latest tag')
+      expect(step).toBeDefined()
+      expect(step.if).toBe("steps.vars.outputs.is_latest == 'true'")
+      expect(step.run).toContain(':latest-ga4')
+    })
+
+    it('negative: no cross-contamination: ga4 images only get -ga4 tags, default images never do', () => {
+      const tags = jobSteps().filter(s => s.run)
+        .flatMap(s => [...s.run.matchAll(/docker tag (\S+) ("[^"]+"|\S+)/g)])
+        .map(([, source, target]) => ({ source, target }))
+      expect(tags.some(t => t.source === 'playground:release-ga4')).toBe(true)
+      expect(tags.some(t => t.source === 'playground:release')).toBe(true)
+      for (const { source, target } of tags) {
+        if (source === 'playground:release-ga4') expect(target).toMatch(/-ga4"?$/)
+        if (source === 'playground:release') expect(target).not.toMatch(/-ga4/)
+      }
+    })
+  })
 })

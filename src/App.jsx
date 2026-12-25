@@ -7,6 +7,7 @@ import OrientationGate from './components/OrientationGate'
 import ParentalLockGate from './components/ParentalLockGate'
 import useSettings from './hooks/useSettings'
 import { gameIconMap, resolveIcon } from './lib/gameIcons'
+import { normalizeGaId, loadGoogleAnalytics, trackPageView } from './lib/analytics'
 import i18n from './i18n'
 import './components/GameLayout.css'
 
@@ -29,7 +30,11 @@ const manifests = Object.values(manifestModules)
   .map(m => m.default ?? m)
   .map(manifest => ({ ...manifest, icon: resolveIcon(manifest, gameIconMap) }))
 
-const gameComponents = Object.fromEntries(
+// A Map, not a plain object: the key comes straight from the URL
+// (/game/:gameId), and a plain object would resolve inherited
+// Object.prototype members ("constructor", "toString", "__proto__", …) as if
+// they were games (SEC-12, issue #287).
+const gameComponents = new Map(
   Object.entries(gameModules).map(([path, loader]) => {
     const match = path.match(/\.\/games\/([^/]+)\/index\.jsx/)
     if (!match) throw new Error(`Unexpected game module path: ${path}`)
@@ -37,33 +42,21 @@ const gameComponents = Object.fromEntries(
     return [id, lazy(loader)]
   })
 )
+const manifestsById = new Map(manifests.map(m => [m.id, m]))
 
-// Only allows alphanumeric, dash, underscore — prevents script injection via a stored GA ID
-function sanitizeGaId(id) {
-  return (id || '').trim().replace(/[^A-Za-z0-9_-]/g, '')
-}
-
+// Opt-in GA4. All validation and privacy defaults live in src/lib/analytics.js
+// (SEC-10 / SEC-11): an invalid or non-GA4 stored ID loads nothing at all.
 function GoogleAnalytics() {
   const { settings } = useSettings()
   const location     = useLocation()
-  const gaId         = sanitizeGaId(settings.gaId)
+  const gaId         = normalizeGaId(settings.gaId)
 
   useEffect(() => {
-    if (!gaId || document.getElementById('ga-script')) return
-    window.dataLayer = window.dataLayer || []
-    window.gtag = function() { window.dataLayer.push(arguments) }
-    window.gtag('js', new Date())
-    window.gtag('config', gaId)
-    const script = document.createElement('script')
-    script.id    = 'ga-script'
-    script.async = true
-    script.src   = `https://www.googletagmanager.com/gtag/js?id=${gaId}`
-    document.head.appendChild(script)
+    if (gaId) loadGoogleAnalytics(gaId)
   }, [gaId])
 
   useEffect(() => {
-    if (!gaId || typeof window.gtag !== 'function') return
-    window.gtag('event', 'page_view', { page_path: location.pathname })
+    if (gaId) trackPageView(location.pathname)
   }, [location.pathname, gaId])
 
   return null
@@ -119,8 +112,8 @@ function GameRoute() {
   const { gameId } = useParams()
   const navigate   = useNavigate()
   const { t }      = useTranslation()
-  const Game       = gameComponents[gameId]
-  const manifest   = manifests.find(m => m.id === gameId)
+  const Game       = gameComponents.get(gameId)
+  const manifest   = manifestsById.get(gameId)
 
   if (!Game) return <div style={{ padding: 24 }}>{t('common.gameNotFound')}</div>
 

@@ -115,21 +115,14 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # Allowlists GHSA-qwww-vcr4-c8h2 only (react-router "RSC Mode CSRF
-      # Bypass" — this app is a client-only SPA using BrowserRouter, never
-      # react-router's RSC/framework mode, so the vulnerable path isn't
-      # reachable here). Everything else in the production tree still fails
-      # the gate exactly as before. Real fix (removes the need for this
-      # allowlist entirely) is tracked in docs/ENHANCEMENTS.md under
-      # Security: upgrading to React 19 + react-router 8, which is a bigger
-      # change than this gate fix — react-router 8 requires React >=19.2.7.
-      #
-      # Allowlist entry added: 2026-07-28. This isn't a fix, just a reviewed
-      # exception (issue #145) — .github/__tests__/ci.test.js fails once this
-      # entry is more than 180 days old, forcing a fresh look rather than
-      # letting the exception calcify silently.
+      # Gates on moderate+ production-tree findings with no exceptions.
+      # The former react-router RSC-mode CSRF allowlist entry (issue
+      # #145) was removed in 1.3.0 (SEC-15, issue #290):
+      # react-router 7.18.7 is outside that advisory's range. Any future
+      # exception must carry a dated "Allowlist entry added: YYYY-MM-DD"
+      # marker; .github/__tests__/ci.test.js fails it after 180 days.
       - name: Production dependency audit (gate)
-        run: npx audit-ci --moderate --skip-dev --allowlist GHSA-qwww-vcr4-c8h2
+        run: npx audit-ci --moderate --skip-dev
       - name: Dev dependency audit (report-only)
         if: always()
         run: |

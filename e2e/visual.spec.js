@@ -76,6 +76,11 @@ test.beforeAll(async ({ request }) => {
   }).toPass({ timeout: 90_000, intervals: [2_000] })
 })
 
+const QUESTION_AUDIO_STORIES = new Set([
+  'games-animalsoundsgame--default',
+  'games-fruitveggieidgame--default',
+])
+
 for (const id of stories) {
   test(`visual: ${id}`, async ({ page }) => {
     test.setTimeout(90_000)
@@ -113,6 +118,16 @@ for (const id of stories) {
     // rendering), consistent across three full-suite reruns. 0.02 clears
     // that noise floor with margin while catching anything shaped like the
     // issue-#53 regression (which differed by far more than 2%).
+    // Question-audio game stories pin audio.play() and speechSynthesis.speak() to
+    // succeed (.storybook/pinAudioPlays.jsx),
+    // so the autoplay-blocked "Tap 🔊 to hear it!" hint must never be on screen.
+    // It used to race the screenshot, and one baseline captured it.
+    if (QUESTION_AUDIO_STORIES.has(id)) {
+      // The old race flipped ~1s after mount, so wait past that window
+      // before asserting. Otherwise the check passes before the hint could appear.
+      await page.waitForTimeout(1_500)
+      await expect(page.locator('.replay-button__hint')).toHaveCount(0)
+    }
     await expect(page).toHaveScreenshot(`${id}.png`, { maxDiffPixelRatio: 0.02 })
   })
 }

@@ -463,6 +463,54 @@ describe('buildCsvContent — CSV injection hardening (SEC-5)', () => {
   })
 })
 
+// SEC-13 (issue #288, 2026-12-24 audit): OWASP's CSV-injection guidance
+// lists TAB (0x09) and CR (0x0D) alongside = + - @ — some spreadsheet apps
+// strip a leading control character and then evaluate the rest as a formula.
+// Full-width forms and whitespace-then-formula are covered too, since some
+// locales' spreadsheets normalise them to their ASCII equivalents.
+describe('buildCsvContent — extended CSV injection defusal (SEC-13)', () => {
+  it.each([
+    ['TAB', '\t=1+1'],
+    ['carriage return', '\r=1+1'],
+    ['line feed', '\n=1+1'],
+    ['bare TAB', '\tcmd'],
+    ['full-width equals', '＝1+1'],
+    ['full-width plus', '＋1+1'],
+    ['full-width minus', '－1+1'],
+    ['full-width at', '＠SUM(A1)'],
+    ['spaces then =', '  =HYPERLINK("http://x")'],
+    ['TAB then @', '\t@SUM(A1)'],
+  ])('defuses a field starting with %s', (_label, value) => {
+    const csv = buildCsvContent([makeScore({ gameId: value })])
+    expect(csv).toContain(`"'${value.replace(/"/g, '""')}"`)
+  })
+
+  it('defuses formula prefixes in every exported column, not only gameId', () => {
+    const csv = buildCsvContent([makeScore({ date: '\t=1+1', peakStreak: '@x', timestamp: '\r+1' })])
+    const fields = csv.split('\n').slice(1).join('\n')
+    expect(fields).toContain(`"'\t=1+1"`)
+    expect(fields).toContain(`"'@x"`)
+    expect(fields).toContain(`"'\r+1"`)
+  })
+
+  it.each([
+    ['an ordinary game id', 'animal-sounds'],
+    ['a value with an inner TAB', 'a\tb'],
+    ['a value with an inner full-width equals', 'a＝b'],
+    ['a value that is only spaces', '   '],
+  ])('negative: leaves %s unprefixed', (_label, value) => {
+    const csv = buildCsvContent([makeScore({ gameId: value })])
+    expect(csv).toContain(`"${value}"`)
+    expect(csv).not.toContain(`"'${value}"`)
+  })
+
+  it('negative: numeric score/total/accuracy columns are never prefixed', () => {
+    const row = buildCsvContent([makeScore({ score: 7, total: 10 })]).split('\n')[1]
+    expect(row).toContain('"7","10","70.0"')
+    expect(row).not.toMatch(/"'\d/)
+  })
+})
+
 // ─── downloadCsv ─────────────────────────────────────────────────────────────
 
 describe('downloadCsv', () => {

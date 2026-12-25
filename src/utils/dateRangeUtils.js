@@ -1,3 +1,5 @@
+import { localDateString } from './localDate'
+
 function toDateStr(date) {
   return date.toISOString().split('T')[0]
 }
@@ -28,7 +30,7 @@ const PRESET_DAYS_BACK = { '7d': 6, '30d': 29, '90d': 89 }
  * so a stale/corrupt persisted setting degrades gracefully instead of crashing the page.
  */
 export function resolvePresetRange(preset, referenceDate = new Date()) {
-  const end = toDateStr(referenceDate)
+  const end = localDateString(referenceDate) // the player's local today
   const daysBack = PRESET_DAYS_BACK[preset]
   if (daysBack == null) return { start: null, end: null }
   return { start: addDays(end, -daysBack), end }
@@ -56,7 +58,7 @@ export function filterScoresByRange(scores, { start, end } = {}) {
  * Returns [] for a malformed range (resolved end before resolved start).
  */
 export function buildHeatmapCells(heatmapData, { start, end } = {}) {
-  const resolvedEnd   = end ?? toDateStr(new Date())
+  const resolvedEnd   = end ?? localDateString()
   const resolvedStart = start ?? (heatmapData[0]?.date ?? resolvedEnd)
 
   const gridStart = startOfWeek(resolvedStart)

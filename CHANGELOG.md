@@ -3,6 +3,72 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.3.0] - 2026-12-24
+
+Fixes every finding from the 2026-12-24 full security audit (`docs/superpowers/specs/2026-12-24-security-audit-findings.md`, issues #282–#291).
+
+### ⚠️ Deployment change: the published port now defaults to loopback
+
+`docker-compose.yml` used to publish `32800:8080` on **every** host interface. Docker inserts those rules ahead of host firewalls, so the app was reachable over plain HTTP from the whole LAN, bypassing the reverse proxy (SEC-16, #291). It now publishes `${PLAYGROUND_BIND_ADDR:-127.0.0.1}:32800:8080`.
+
+- **Proxy on the same host, not in a container:** nothing to do.
+- **Proxy in a container (e.g. Nginx Proxy Manager):** attach both containers to a shared Docker network and forward to the app's container name on port `8080`. See [`docs/DEPLOYMENT.md` § Nginx Proxy Manager](docs/DEPLOYMENT.md#nginx-proxy-manager-npm). A containerised proxy can't reach the host's loopback.
+- **Proxy on another machine, VM or LXC:** set `PLAYGROUND_BIND_ADDR` to the interface it reaches, e.g. in your Portainer stack's environment variables.
+
+### ⚠️ Deployment change: Google Analytics now needs the `ga4` server profile
+
+The server's Content-Security-Policy no longer allows the Google tag host by default (SEC-11 follow-up, #286). The default image and build allow no third-party origin at all. **If you use Google Analytics**, build with `PLAYGROUND_ANALYTICS=ga4` (compose and Portainer environment variable), or pull the new `-ga4` image tags (`<version>-ga4`, `latest-ga4`). Otherwise GA stays blocked even with a Measurement ID entered.
+
+### Security
+
+- **Production dependency (SEC-7, #282):** `es-toolkit` is now ≥ 1.53.1, fixing GHSA-mc5p-3gj7-h877 (high). It comes in through recharts, which never called the vulnerable `compat.template`, but the advisory would have failed the `npm-audit` gate.
+- **Dev dependencies (SEC-8, #283):**
+  - `vite` is now ≥ 6.4.6, fixing GHSA-p4f5-76q4-ffq7 (critical, network-exposed dev-server RCE).
+  - `ws` ≥ 8.23.0 and `parse5` ≥ 8.1.1 (by upgrading `jsdom` 26 → 31).
+  - The scoped `glob` overrides were raised to `^14.0.6`, and a new `terser` `^5.51.3` override was added.
+  - `npm run storybook` now binds to `127.0.0.1`. Before, it listened on all interfaces while running the vulnerable Vite.
+  - Stryker's own pinned `semver` and `minimatch` copies have no upstream fix. They are dismissed as dev-tool-only in SECURITY.md and guarded by tests.
+- **Stale service worker (SEC-9, #284):** `/sw.js`, `/index.html` (and so every SPA route) and `/manifest.webmanifest` are now `Cache-Control: no-cache`. Before, `/sw.js` matched the one-year `immutable` rule meant for hashed assets, so a proxy cache could pin clients to an old build.
+- **GA4 privacy (SEC-10, #285):**
+  - Consent mode is denied for all four storage and ads purposes before the first hit, so GA sets no cookies.
+  - Google signals and ad personalisation are off.
+  - The automatic page view is disabled, ending double-counted page views. Page views carry only the route path.
+- **GA ID validation (SEC-11, #286):** only GA4 Measurement IDs (`G-XXXX…`) load. Tag Manager, Ads, Floodlight and Universal Analytics IDs are refused, and the Admin page shows an inline, screen-reader-linked error explaining why analytics stays off.
+- **Route lookup (SEC-12, #287):** `/game/:gameId` no longer resolves `Object.prototype` members. `/game/constructor`, `/game/__proto__` and similar now show "Game not found" instead of crashing.
+- **CSV export (SEC-13, #288):** fields starting with TAB, CR, LF, full-width `＝＋－＠`, or whitespace followed by a formula character are now defused too.
+- **Headers (SEC-14, #289):** added CSP `form-action 'self'`, `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Resource-Policy: same-origin`.
+- **Opt-in CSP for analytics (SEC-11 follow-up, #286):** the Google tag host moved out of the shared CSP into two build-time profiles, `nginx/csp-off.conf` (default: `script-src 'self'`, `connect-src 'self'`) and `nginx/csp-ga4.conf`, selected by the `PLAYGROUND_ANALYTICS` Docker build arg. An invalid value fails the build. The release workflow also builds, Trivy-scans and publishes a `-ga4` image variant, and the Admin GA hint explains the server requirement.
+- **CI gate (SEC-15, #290):** removed the stale react-router allowlist entry from the `npm-audit` gate. It would have failed its own 180-day re-review test on 2027-01-24. The gate now runs with no exceptions.
+- **Container hardening (SEC-16, #291):** besides the port change above, the compose service runs with a read-only root filesystem (`/tmp` tmpfs), `cap_drop: [ALL]`, `no-new-privileges`, `mem_limit: 128m` and `pids_limit: 100`.
+
+### Fixed
+
+- **Dates were a day off for anyone west of UTC.**
+  - **Recorded day.** Scores recorded `date` as the *UTC* day (`toISOString()`), so a game played after 6 pm in Chicago was stored, charted and bucketed under tomorrow.
+  - **Chart labels.** The Parent Dashboard parsed `YYYY-MM-DD` as UTC midnight and formatted it in local time, so every chart label showed the previous day ("12/22" for 2026-12-23).
+  - **Game of the Day.** It changed at 6 pm instead of local midnight.
+  - **The fix.** A new `src/utils/localDate.js` (`localDateString`, `formatCalendarDate`) is now used for score dates, "today", date-range presets, the heatmap end, the CSV filename and the Game of the Day. `src/__tests__/noUtcCalendarDates.test.js` fails if any source file derives a calendar day from `toISOString()` again. Scores saved before this release keep their original UTC day.
+- **Flaky Fruit & Veggie / Animal Sounds visual baselines.** Whether Chromium's autoplay or speech block landed before the screenshot was a race, so one committed baseline showed the "Tap 🔊 to hear it!" hint and the rest didn't. The new `.storybook/pinAudioPlays.jsx` decorator pins `audio.play()` and `speechSynthesis.speak()` to succeed. `e2e/visual.spec.js` waits past the old race window and asserts the hint is absent. The blocked hint keeps deterministic coverage in ReplayButton's Blocked story.
+- **`useGameSession` lint warnings (`react-hooks/exhaustive-deps`) are gone, with no behaviour change.** Queue-build helpers are now `useCallback`s keyed on what they read. The session-resume autosave reads the synchronously updated refs, still once per question transition. `npm run lint` now reports 0 problems.
+- **e2e date seeds** (`zoom-large-text`, `parent-dashboard`, `dashboard`) use local dates, matching the app.
+
+### Added
+
+- `src/lib/analytics.js`: the GA loader, moved out of `App.jsx` so it can be unit-tested.
+- New tests:
+  - `src/lib/__tests__/analytics.test.js`, covering ID validation (including hostile and non-string inputs), privacy config, consent-before-config ordering, idempotency, and path-only page views.
+  - `.github/__tests__/dockerCompose.test.js`, covering bind address, hardening flags, parity with the e2e container, and the DEPLOYMENT.md compose snippet.
+- Extended tests:
+  - `App.test.jsx`: prototype-key routes and GA wiring.
+  - `AdminPage.test.jsx`: GA ID error, ARIA linkage and axe.
+  - `dashboardUtils.test.js`: the new CSV prefixes, plus negatives.
+  - `dependencyAdvisories.test.js`: advisory ranges for every bumped package, and a dev-server host check.
+  - `ci.test.js`: no-allowlist gate and the future-exception rule.
+  - `nginx/__tests__/securityHeaders.test.js`: an nginx location resolver, cache policy, COOP/CORP, `form-action`, and e2e-image parity.
+- `e2e/nginx-headers.spec.js` now boots nginx with the same read-only, no-capability flags as compose. It asserts `no-cache` and a 304 revalidation on every entry point, MIME types, the read-only root, and zero effective capabilities. The e2e image tag also moved from 1.30 to 1.31 to match the Dockerfile.
+- `nginx/__tests__/securityHeaders.test.js` also checks that DEPLOYMENT.md's annotated `nginx.conf` and `security-headers.conf` match the shipped files byte for byte. They had drifted.
+- `docs/DEPLOYMENT.md`: an Nginx Proxy Manager guide (shared network, proxy host settings, why *Cache Assets* stays off and no second CSP goes in *Advanced*) and Portainer/Proxmox notes.
+
 ## [1.2.5] - 2026-12-10
 
 ### Changed

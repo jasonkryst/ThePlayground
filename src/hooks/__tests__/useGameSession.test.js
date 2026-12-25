@@ -191,6 +191,27 @@ describe('useGameSession — existing behavior', () => {
     )
   })
 
+  // A score's `date` is the player's local calendar day. It used to be the UTC
+  // day (toISOString), so a 9pm session in Chicago was recorded as tomorrow.
+  it("records the player's LOCAL calendar day as the score date, not the UTC day", async () => {
+    const originalTz = process.env.TZ
+    process.env.TZ = 'America/Chicago'
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-24T03:00:00Z')) // 21:00 CST on Dec 23
+    try {
+      const { result } = renderHook(() => useGameSession({ gameId: 'test-game', items }))
+      await waitFor(() => expect(result.current.current).toBeDefined())
+      for (let i = 0; i < 3; i++) {
+        await act(async () => { result.current.handleChoice(result.current.current.correct) })
+        await act(async () => { result.current.advance() })
+      }
+      expect(mockAddScore).toHaveBeenCalledWith(expect.objectContaining({ date: '2026-12-23' }))
+    } finally {
+      vi.useRealTimers()
+      process.env.TZ = originalTz
+    }
+  })
+
   it('restart() rebuilds the queue and clears score, streak, missed, done', async () => {
     const { result } = renderHook(() => useGameSession({ gameId: 'test-game', items }))
     await waitFor(() => expect(result.current.current).toBeDefined())

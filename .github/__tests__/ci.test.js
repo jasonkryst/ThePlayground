@@ -167,17 +167,19 @@ describe('.github/workflows/ci.yml', () => {
     expect(gate.run).not.toContain('|| true')
   })
 
-  it('npm-audit gate step allowlists GHSA-qwww-vcr4-c8h2 (react-router RSC-mode advisory, not reachable by this SPA)', () => {
+  // SEC-15 (issue #290, 2026-12-24 audit): react-router 7.18.7 is no longer
+  // in GHSA-qwww-vcr4-c8h2's range, so the gate's one exception was removed
+  // rather than left to trip its own 180-day re-review test on 2027-01-24.
+  it('negative: npm-audit gate step allowlists nothing (no exceptions to the production-tree gate)', () => {
     const steps = workflow.jobs['npm-audit'].steps
     const gate = steps.find(s => s.run && s.run.includes('audit-ci'))
-    expect(gate.run).toContain('--allowlist GHSA-qwww-vcr4-c8h2')
+    expect(gate.run).not.toMatch(/--allowlist|-a\s|GHSA-|CVE-/)
   })
 
-  it('negative: npm-audit gate step allowlists exactly one advisory (guards against silently widening the exception)', () => {
-    const steps = workflow.jobs['npm-audit'].steps
-    const gate = steps.find(s => s.run && s.run.includes('audit-ci'))
-    const ghsaMatches = gate.run.match(/GHSA-/g) || []
-    expect(ghsaMatches.length).toBe(1)
+  it('negative: no audit-ci config file sneaks an allowlist back in outside the workflow', () => {
+    for (const name of ['audit-ci.json', 'audit-ci.jsonc', '.audit-ci.json', 'audit-ci.json5']) {
+      expect(fs.existsSync(path.join(REPO_ROOT, name)), name).toBe(false)
+    }
   })
 
   it('npm-audit report step covers the dev tree, always runs, and never fails the job', () => {
@@ -394,14 +396,24 @@ describe('isAllowlistEntryStale (validator)', () => {
   })
 })
 
-describe('react-router CVE allowlist re-review (issue #145)', () => {
-  it('records a dated marker for when the allowlist entry was added', () => {
-    const match = ciYmlText.match(/Allowlist entry added:\s*(\d{4}-\d{2}-\d{2})/)
-    expect(match).not.toBeNull()
+// The issue #145 re-review rule now applies to any *future* exception: an
+// allowlist entry may only come back with a dated marker, and still fails
+// once that marker is more than 180 days old.
+describe('audit-ci allowlist re-review rule (issue #145, SEC-15)', () => {
+  const gate = () => workflow.jobs['npm-audit'].steps.find(s => s.run && s.run.includes('audit-ci'))
+
+  it('an allowlist, if ever re-added, must carry a dated "Allowlist entry added:" marker', () => {
+    if (!/--allowlist/.test(gate().run)) return
+    expect(ciYmlText).toMatch(/Allowlist entry added:\s*\d{4}-\d{2}-\d{2}/)
   })
 
-  it('has not gone stale — fails once the entry is more than 180 days old, forcing a re-review or the tracked React 19 upgrade', () => {
-    const match = ciYmlText.match(/Allowlist entry added:\s*(\d{4}-\d{2}-\d{2})/)
-    expect(isAllowlistEntryStale(match[1], new Date())).toBe(false)
+  it('every dated allowlist marker is fresh (≤ 180 days)', () => {
+    for (const [, date] of ciYmlText.matchAll(/Allowlist entry added:\s*(\d{4}-\d{2}-\d{2})/g)) {
+      expect(isAllowlistEntryStale(date, new Date()), date).toBe(false)
+    }
+  })
+
+  it('negative: the removed GHSA-qwww-vcr4-c8h2 marker is gone from ci.yml entirely', () => {
+    expect(ciYmlText).not.toContain('GHSA-qwww-vcr4-c8h2')
   })
 })

@@ -68,7 +68,7 @@ Every option on the admin page, reachable from the dashboard via the gear icon (
 
 ## Privacy and access
 
-**Google Analytics** — when a Measurement ID is entered, the GA4 script is injected at runtime and page view events fire on every navigation. Leaving the field blank disables tracking entirely. The ID is stored in `localStorage` alongside other settings. See [`SECURITY.md`](../SECURITY.md) for the privacy analysis.
+**Google Analytics**: when a valid GA4 Measurement ID (`G-…`) is entered, the GA4 script is injected at runtime and one page view (path only) fires per navigation, cookieless, with Google signals and ad personalisation off. Other Google tag IDs (`GTM-`, `AW-`, `UA-`…) are refused and flagged on the Admin page. **The server must also allow it**: the default Content-Security-Policy permits no third-party origin, so build with `PLAYGROUND_ANALYTICS=ga4` or use the `-ga4` image (see [`docs/DEPLOYMENT.md`](DEPLOYMENT.md#nginx-configuration-annotated)). Leaving the field blank disables tracking entirely. The ID is stored in `localStorage` alongside other settings. See [`SECURITY.md`](../SECURITY.md) for the privacy analysis.
 
 ### Parental Lock
 
