@@ -14,10 +14,10 @@ import { parse } from 'yaml'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(__dirname, '..', '..')
-const composeText = fs.readFileSync(path.join(REPO_ROOT, 'docker-compose.yml'), 'utf8')
+const composeText = fs.readFileSync(path.join(REPO_ROOT, 'docker-compose.yml'), 'utf8').replace(/\r\n/g, '\n') // core.autocrlf checkouts
 const compose = parse(composeText)
 const service = compose.services.app
-const deploymentMd = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'DEPLOYMENT.md'), 'utf8')
+const deploymentMd = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'DEPLOYMENT.md'), 'utf8').replace(/\r\n/g, '\n')
 const e2eHeadersSpec = fs.readFileSync(path.join(REPO_ROOT, 'e2e', 'nginx-headers.spec.js'), 'utf8')
 
 /**
@@ -115,6 +115,26 @@ describe('the live e2e container runs with the same hardening (proves nginx actu
 describe('docs/DEPLOYMENT.md documents the new deployment contract', () => {
   it('documents PLAYGROUND_BIND_ADDR', () => {
     expect(deploymentMd).toContain('PLAYGROUND_BIND_ADDR')
+  })
+
+  // Real deployment failures (Portainer, 2026-12-24): users read "the interface
+  // the proxy reaches" as an allow-list and entered NPM's address with a CIDR
+  // suffix ("invalid IP address: 10.0.2.4/32"), then NPM's bare address
+  // ("cannot assign requested address"). The docs must say plainly that it is
+  // the Docker host's own IP, not the proxy's, and never a CIDR range.
+  it("says PLAYGROUND_BIND_ADDR is the Docker host's own IP, not the proxy's, with no CIDR suffix", () => {
+    expect(deploymentMd).toMatch(/Docker host's own/i)
+    expect(deploymentMd).toMatch(/not the proxy's/i)
+    expect(deploymentMd).toMatch(/no `\/32`|CIDR/)
+  })
+
+  it('has troubleshooting rows for both bind-address errors, verbatim', () => {
+    expect(deploymentMd).toContain('invalid IP address')
+    expect(deploymentMd).toContain('cannot assign requested address')
+  })
+
+  it('explains restricting the port to the proxy needs a firewall outside Docker (e.g. Proxmox), not compose', () => {
+    expect(deploymentMd).toMatch(/Proxmox firewall/)
   })
 
   it('has a Nginx Proxy Manager section covering the cache, headers and shared-network setup', () => {
